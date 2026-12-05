@@ -24,6 +24,8 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
 - Soustavy domů: Placidus (výchozí), Koch, Regiomontanus, rovnodomní, celá znamení, Porphyrius.
   V polárních šířkách se Placidus a Koch nahradí Porphyriem.
 - Pokud neznáš čas narození, odškrtni „čas znám“: počítá se poledne a nezobrazí se domy ani ascendent.
+- Export (levý panel): zpráva HTML (kolo, tabulky a výklad; otevře se v prohlížeči a jde vytisknout nebo uložit do PDF),
+  kolo jako SVG a textový výklad. Soubory se ukládají do `Dokumenty\Horoskopy`.
 - Záložky: Kolo (kresba horoskopu), Tabulky (polohy, domy, aspekty), Výklad (text, jde zkopírovat do schránky).
 
 ## Přesnost a ověření

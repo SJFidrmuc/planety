@@ -273,7 +273,7 @@ function textPosunu(min){const z=min<0?"-":"+",a=Math.abs(min),h=Math.floor(a/60
 const des=x=>x.toFixed(1).replace(".",",");
 const nazevBoduAspektu=i=>i<10?T.PLANETY[i][0]:i===10?"Ascendent":"Medium coeli";
 const funkceBodu=i=>i<10?T.PLANETY[i][2]:i===10?"první dojem a způsob, jakým se člověk projevuje navenek":"povolání a společenské směřování";
-const textPolohy=l=>{const [s,m]=stupneMinuty(l);return s+"°"+String(m).padStart(2,"0")+"′ "+T.ZNAMENI[znameni(l)].g};
+const textPolohy=l=>{const [s,m]=stupneMinuty(l);return s+"°"+String(m).padStart(2,"0")+"′ "+T.ZNAMENI[znameni(l)].g+VS};
 function vyklad(h){
   const out=[],t=h.telesa,zn=l=>T.ZNAMENI[znameni(l)];
   const z=[zn(t[0].lon).slunce,zn(t[1].lon).mesic];

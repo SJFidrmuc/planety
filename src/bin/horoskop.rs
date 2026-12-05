@@ -3,6 +3,7 @@
 use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Pos2, Sense, Shape, Stroke};
 use planety::astro::{D2R, now_jd};
 use planety::cas::*;
+use planety::export::*;
 use planety::horoskop::*;
 use planety::mista::{MISTA, ZONY};
 use planety::texty::*;
@@ -69,12 +70,36 @@ struct App {
     posun_h: f64,
     soustava: usize,
     zalozka: usize,
+    pozadavek: Option<u8>,
+    stav: String,
+}
+
+fn uloz(nazev: &str, obsah: &str) -> Result<std::path::PathBuf, String> {
+    let base = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from).ok_or("nenalezena domovská složka")?;
+    let docs = base.join("Documents");
+    let dir = if docs.is_dir() { docs } else { base }.join("Horoskopy");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let cesta = dir.join(nazev);
+    std::fs::write(&cesta, obsah).map_err(|e| e.to_string())?;
+    Ok(cesta)
+}
+
+fn otevri(cesta: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("cmd").args(["/C", "start", ""]).arg(cesta).creation_flags(0x0800_0000).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(cesta).spawn();
+    }
 }
 
 impl App {
     fn new() -> Self {
         let m = &MISTA[0];
-        let a = Self { rok: 2000, mes: 1, den: 1, hod: 12, min: 0, cas_znamy: true, misto: 0, filtr: String::new(), lat: m.lat, lon: m.lon, vlozeno: String::new(), zona: 0, pevne: false, posun_h: 0.0, soustava: 0, zalozka: 0 };
+        let a = Self { rok: 2000, mes: 1, den: 1, hod: 12, min: 0, cas_znamy: true, misto: 0, filtr: String::new(), lat: m.lat, lon: m.lon, vlozeno: String::new(), zona: 0, pevne: false, posun_h: 0.0, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new() };
         let mut a = a;
         a.nastav_ted();
         #[cfg(debug_assertions)]
@@ -185,6 +210,48 @@ impl App {
                 ui.selectable_value(&mut self.soustava, i, s.nazev());
             }
         });
+        ui.separator();
+        ui.heading("Export");
+        if ui.button("Zpráva HTML (otevře se, jde tisknout do PDF)").clicked() {
+            self.pozadavek = Some(0);
+        }
+        if ui.button("Kolo horoskopu jako SVG").clicked() {
+            self.pozadavek = Some(1);
+        }
+        if ui.button("Textový výklad (TXT)").clicked() {
+            self.pozadavek = Some(2);
+        }
+        if !self.stav.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(self.stav.as_str()).small()).wrap());
+        }
+    }
+
+    fn misto_text(&self) -> String {
+        if self.misto < MISTA.len() && (MISTA[self.misto].lat - self.lat).abs() < 1e-9 && (MISTA[self.misto].lon - self.lon).abs() < 1e-9 { MISTA[self.misto].nazev.to_string() } else { "vlastní souřadnice".to_string() }
+    }
+
+    fn exportuj(&mut self, h: &Horoskop, posun_min: i32) {
+        let Some(druh) = self.pozadavek.take() else { return };
+        let z = Zahlavi {
+            datum_cas: format!("{}. {}. {} {}", self.den, self.mes, self.rok, if self.cas_znamy { format!("{:02}:{:02} ({})", self.hod, self.min, text_posunu(posun_min)) } else { "čas neznám (poledne)".to_string() }),
+            misto: self.misto_text(),
+            soustava: h.domy.as_ref().map(|d| d.soustava.nazev().to_string()).unwrap_or("bez domů".into()),
+        };
+        let zaklad = format!("horoskop-{:04}{:02}{:02}-{:02}{:02}", self.rok, self.mes, self.den, if self.cas_znamy { self.hod } else { 12 }, if self.cas_znamy { self.min } else { 0 });
+        let (nazev, obsah) = match druh {
+            0 => (format!("{zaklad}.html"), html_zprava(h, &z)),
+            1 => (format!("{zaklad}.svg"), svg_kolo(h)),
+            _ => (format!("{zaklad}.txt"), text_zprava(h, &z)),
+        };
+        match uloz(&nazev, &obsah) {
+            Ok(c) => {
+                self.stav = format!("Uloženo: {}", c.display());
+                if druh == 0 && !cfg!(test) {
+                    otevri(&c);
+                }
+            }
+            Err(e) => self.stav = format!("Uložení se nepodařilo: {e}"),
+        }
     }
 
     fn kolo(&self, ui: &mut egui::Ui, h: &Horoskop) {
@@ -371,6 +438,7 @@ impl eframe::App for App {
             }
             Some(p) => {
                 let h = spocti(p.jd_ut, self.lat, self.lon, Soustava::VSE[self.soustava], self.cas_znamy);
+                self.exportuj(&h, p.posun_min);
                 let (y, m, d, hh, mi, _) = jd_na_mistni(p.jd_ut, &Pasmo::Pevne(0));
                 ui.horizontal(|ui| {
                     ui.label(format!("Světový čas {}. {}. {} {:02}:{:02}   ({}, JD {:.4})", d, m, y, hh, mi, text_posunu(p.posun_min), p.jd_ut));
@@ -428,6 +496,30 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_do_souboru() {
+        let dir = std::env::temp_dir().join(format!("horoskop-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        unsafe {
+            std::env::set_var("USERPROFILE", &dir);
+            std::env::set_var("HOME", &dir);
+        }
+        let mut a = App::new();
+        let p = mistni_na_jd(1990, 5, 5, 10, 0, &a.pasmo()).unwrap();
+        let h = planety::vyklad::spocti(p.jd_ut, a.lat, a.lon, Soustava::Placidus, true);
+        for k in 0..3u8 {
+            a.pozadavek = Some(k);
+            a.exportuj(&h, p.posun_min);
+            assert!(a.stav.starts_with("Uloženo"), "{}", a.stav);
+        }
+        let slozka = dir.join("Horoskopy");
+        let mut n: Vec<String> = std::fs::read_dir(&slozka).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        n.sort();
+        assert_eq!(n.len(), 3, "{:?}", n);
+        assert!(n.iter().any(|x| x.ends_with(".html")) && n.iter().any(|x| x.ends_with(".svg")) && n.iter().any(|x| x.ends_with(".txt")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn souradnice_z_map() {
         assert_eq!(cti_souradnice("50.0755, 14.4378"), Some((50.0755, 14.4378)));
