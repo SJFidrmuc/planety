@@ -15,7 +15,7 @@ Podrobnosti jsou v `claude/plan-vyvoje.md`. Platí jen pro offline verzi (Rust).
 | A | Velikost písma, vysoká rozlišení, tmavý/světlý režim | hotovo |
 | B | Synastrie | hotovo |
 | C | Tranzity včetně kalendáře | hotovo |
-| D | Solární revoluce a sekundární progrese | plánováno |
+| D | Solární revoluce a sekundární progrese | hotovo |
 | E | Kompozit a Davison | plánováno |
 
 ## Sestavení
@@ -45,6 +45,11 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
   včetně zpětných průchodů („průchod 2/3“). Jupiter až Pluto jsou vždy zahrnuty, Slunce až Mars a Měsíc jde zapnout.
   Data se počítají v časovém pásmu osoby; přesnost je řádově hodiny, u pomalých planet až den. Výklad shrnuje nejdůležitější
   tranzity a polohu Marsu až Pluta v natálních domech. Export (HTML, SVG, TXT) obsahuje i kalendář, pokud je spočítaný.
+- Solární revoluce: v režimu „Solární revoluce“ zadáš rok a místo pobytu (výchozí je místo narození, tlačítko ho zkopíruje).
+  Program najde okamžik, kdy se Slunce vrátí na natální délku (iterace, shoda do 1e-6°), a spočítá pro něj mapu včetně domů.
+  Záložky: Kolo revoluce, Natál × revoluce (dvojité kolo), Tabulky, Výklad (téma roku, planety na osách, aspekty k natálu).
+- Sekundární progrese: režim „Progrese“ posune natál podle pravidla den za rok (tropický rok 365,2422 dne) k zadanému datu.
+  Kolo ukazuje natál uvnitř a progresivní planety vně, aspekty mají orb 1°. Progresují se planety; domy a osy zůstávají natální.
 - Vzhled (levý panel): motiv Automaticky (podle systému) / Světlý / Tmavý a velikost rozhraní 70–250 %
   (tlačítka A−, A+, nebo Ctrl a +/−). Volba se pamatuje v `%APPDATA%\Horoskop\nastaveni.txt`.
   Zpráva HTML používá vždy světlé kolo, aby se dobře tiskla.

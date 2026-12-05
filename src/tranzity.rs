@@ -23,8 +23,44 @@ fn natalni_body(n: &Horoskop) -> Vec<(usize, f64)> {
     v
 }
 
+/// Orb progresivních aspektů (stupně).
+const ORB_PROG: [f64; 10] = [1.0; 10];
+
 /// Aspekty tranzitních planet k bodům natální mapy.
 pub fn aspekty_tranzit(natal: &Horoskop, tr: &Horoskop) -> Vec<Aspekt> {
+    aspekty_vnejsi(natal, tr, &ORB_TR)
+}
+
+/// Aspekty progresivních planet k bodům natální mapy (užší orby než u tranzitů).
+pub fn aspekty_progrese(natal: &Horoskop, prog: &Horoskop) -> Vec<Aspekt> {
+    aspekty_vnejsi(natal, prog, &ORB_PROG)
+}
+
+/// Co představuje druhá (vnější) mapa vůči první.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Druh {
+    /// dvě rovnocenné mapy (synastrie, natál a revoluce): `Aspekt::a` patří první, `Aspekt::b` druhé mapě
+    Mezi,
+    Tranzit,
+    Progrese,
+}
+
+/// Longituda bodu mapy: planeta (0 až 9), ASC (10) nebo MC (11).
+pub fn lon_bodu(h: &Horoskop, i: usize) -> f64 {
+    if i < 10 { h.telesa[i].lon } else if i == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc }
+}
+
+/// Aspekty mezi první mapou (vnitřní) a druhou (vnější) s longitudami (vnitřní, vnější) pro kreslení.
+/// U tranzitů a progresí je `Aspekt::a` planeta vnější mapy a `Aspekt::b` bod vnitřní.
+pub fn aspekty_kola(h: &Horoskop, druha: &Horoskop, druh: Druh) -> Vec<(Aspekt, f64, f64)> {
+    match druh {
+        Druh::Mezi => crate::vztahy::aspekty_mezi(h, druha).into_iter().map(|a| (a, lon_bodu(h, a.a), lon_bodu(druha, a.b))).collect(),
+        Druh::Tranzit => aspekty_tranzit(h, druha).into_iter().map(|a| (a, lon_bodu(h, a.b), lon_bodu(druha, a.a))).collect(),
+        Druh::Progrese => aspekty_progrese(h, druha).into_iter().map(|a| (a, lon_bodu(h, a.b), lon_bodu(druha, a.a))).collect(),
+    }
+}
+
+fn aspekty_vnejsi(natal: &Horoskop, tr: &Horoskop, orby: &[f64; 10]) -> Vec<Aspekt> {
     let mut out = Vec::new();
     for i in 0..10 {
         let (lt, vt) = (tr.telesa[i].lon, tr.telesa[i].rychlost);
@@ -32,7 +68,7 @@ pub fn aspekty_tranzit(natal: &Horoskop, tr: &Horoskop) -> Vec<Aspekt> {
             let sep = norm180(ln - lt).abs();
             for &k in &DRUHY {
                 let d = &ASPEKTY[k];
-                let orb = if k == 1 { ORB_TR[i] * 0.75 } else { ORB_TR[i] };
+                let orb = if k == 1 { orby[i] * 0.75 } else { orby[i] };
                 let od = (sep - d.uhel).abs();
                 if od <= orb {
                     let sep2 = norm180(ln - (lt + vt * 0.01)).abs();

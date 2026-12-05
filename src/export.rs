@@ -3,6 +3,7 @@
 use crate::astro::D2R;
 use crate::horoskop::*;
 use crate::texty::*;
+use crate::tranzity::{aspekty_kola, lon_bodu, Druh};
 use crate::vyklad::*;
 
 /// Barvy kola pro SVG (tmavé pozadí na obrazovku, světlé na tisk).
@@ -62,15 +63,11 @@ pub fn svg_kolo(h: &Horoskop) -> String {
 
 /// Kolo horoskopu v zadané paletě.
 pub fn svg_kolo_s(h: &Horoskop, pal: &Paleta) -> String {
-    svg_kolo_dve(h, None, false, pal)
-}
-
-fn lon_bodu(h: &Horoskop, i: usize) -> f64 {
-    if i < 10 { h.telesa[i].lon } else if i == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc }
+    svg_kolo_dve(h, None, Druh::Mezi, "", pal)
 }
 
 /// Kolo horoskopu osoby A; s druhou osobou B vznikne dvojité kolo (A uvnitř, B vně) s aspekty mezi mapami.
-pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool, pal: &Paleta) -> String {
+pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, druh: Druh, popisek: &str, pal: &Paleta) -> String {
     let (s, cx, cy) = (760.0_f64, 380.0_f64, 380.0_f64);
     let r = s / 2.0 - 34.0 - if druha.is_some() { 56.0 } else { 0.0 };
     let rz = r * 0.86;
@@ -129,14 +126,8 @@ pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool, pal: 
             }
         }
         Some(b) => {
-            let seznam = if tranzit { crate::tranzity::aspekty_tranzit(h, b) } else { crate::vztahy::aspekty_mezi(h, b) };
-            for a in &seznam {
-                // u tranzitů je a = tranzitní planeta (druhá mapa), b = natální bod
-                if tranzit {
-                    cizi(&mut o, a, lon_bodu(h, a.b), lon_bodu(b, a.a));
-                } else {
-                    cizi(&mut o, a, lon_bodu(h, a.a), lon_bodu(b, a.b));
-                }
+            for (a, la, lb) in &aspekty_kola(h, b, druh) {
+                cizi(&mut o, a, *la, *lb);
             }
         }
     }
@@ -175,7 +166,9 @@ pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool, pal: 
     planety(&mut o, h, false);
     if let Some(b) = druha {
         planety(&mut o, b, true);
-        o.push_str(&format!("<text x=\"14\" y=\"{:.0}\" font-size=\"13\" fill=\"{}\">{}</text>\n", s - 14.0, pal.cisla, if tranzit { "uvnitř: natál, vně: tranzity" } else { "uvnitř: osoba A, vně: osoba B" }));
+        if !popisek.is_empty() {
+            o.push_str(&format!("<text x=\"14\" y=\"{:.0}\" font-size=\"13\" fill=\"{}\">{}</text>\n", s - 14.0, pal.cisla, esc(popisek)));
+        }
     }
     o.push_str("</svg>\n");
     o
@@ -266,25 +259,35 @@ pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
     o
 }
 
-/// Textová zpráva se synastrií dvou osob.
-pub fn text_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
-    use crate::vztahy::*;
-    let mut s = String::from("HOROSKOP – SYNASTRIE (VZTAH DVOU MAP)\n");
-    for (k, h, z) in [("A", a, za), ("B", b, zb)] {
-        s.push_str(&format!("Osoba {}: {}, {} ({:.4}, {:.4}), domy: {}\n", k, z.datum_cas, z.misto, h.lat, h.lon, z.soustava));
+/// Aspekty druhé mapy k první jako řádky (první bod, aspekt, druhý bod, odchylka) seřazené podle přesnosti.
+fn radky_aspektu(a: &Horoskop, b: &Horoskop, druh: Druh) -> Vec<(String, usize, String, f64)> {
+    let mut v: Vec<(String, usize, String, f64)> = aspekty_kola(a, b, druh)
+        .into_iter()
+        .map(|(x, _, _)| match druh {
+            Druh::Mezi => (nazev_bodu_aspektu(x.a).to_string(), x.druh, nazev_bodu_aspektu(x.b).to_string(), x.orb),
+            _ => (PLANETY[x.a].0.to_string(), x.druh, nazev_bodu_aspektu(x.b).to_string(), x.orb),
+        })
+        .collect();
+    v.sort_by(|p, q| p.3.partial_cmp(&q.3).unwrap());
+    v
+}
+
+/// Textová zpráva se dvěma mapami: `na` a `nb` jsou jejich názvy (např. „Osoba A“, „Osoba B“).
+pub fn text_zprava_pary(a: &Horoskop, b: &Horoskop, druh: Druh, titul: &str, na: &str, nb: &str, za: &Zahlavi, zb: &Zahlavi, oddily: &[Oddil]) -> String {
+    let mut s = format!("{}\n", titul.to_uppercase());
+    for (k, h, z) in [(na, a, za), (nb, b, zb)] {
+        s.push_str(&format!("{}: {}, {} ({:.4}, {:.4}), domy: {}\n", k, z.datum_cas, z.misto, h.lat, h.lon, z.soustava));
     }
-    s.push_str("\nPOLOHY PLANET (A | B)\n");
+    s.push_str(&format!("\nPOLOHY PLANET ({} | {})\n", na, nb));
     for i in 0..POCET_TELES {
         s.push_str(&format!("{:<14} {:<12} {:<11} | {:<12} {}\n", PLANETY[i].0, text_polohy(a.telesa[i].lon), ZNAMENI[znameni(a.telesa[i].lon)].nazev, text_polohy(b.telesa[i].lon), ZNAMENI[znameni(b.telesa[i].lon)].nazev));
     }
     s.push_str("\nASPEKTY MEZI MAPAMI\n");
-    let mut v = aspekty_mezi(a, b);
-    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
-    for x in v {
-        s.push_str(&format!("{} (A) – {} – {} (B), odchylka {:.2}°\n", nazev_bodu_aspektu(x.a), ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb));
+    for (p, k, q, orb) in radky_aspektu(a, b, druh) {
+        s.push_str(&format!("{} – {} – {}, odchylka {:.2}°\n", p, ASPEKTY[k].nazev, q, orb));
     }
     s.push('\n');
-    for o in vyklad_synastrie(a, b) {
+    for o in oddily {
         s.push_str(&format!("{}\n", o.nadpis.to_uppercase()));
         for r in &o.radky {
             s.push_str(&format!("- {}\n", r));
@@ -294,23 +297,22 @@ pub fn text_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -
     s
 }
 
-/// HTML zpráva se synastrií (dvojité kolo, tabulky, aspekty mezi mapami a výklad).
-pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
-    use crate::vztahy::*;
+/// HTML zpráva se dvěma mapami (dvojité kolo, tabulky, aspekty mezi mapami a výklad).
+pub fn html_zprava_pary(a: &Horoskop, b: &Horoskop, druh: Druh, titul: &str, na: &str, nb: &str, popisek: &str, za: &Zahlavi, zb: &Zahlavi, oddily: &[Oddil]) -> String {
     let pol = |l: f64| format!("{}{VS}", text_polohy(l));
     let mut o = String::new();
-    o.push_str("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Horoskop – synastrie</title>\n<style>\n");
+    o.push_str(&format!("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n", esc(titul)));
     o.push_str("body{font:14px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;max-width:820px;margin:24px auto;padding:0 16px;color:#1d2438}\n");
     o.push_str("h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 6px;border-bottom:1px solid #ccd3e6;padding-bottom:3px}\n");
     o.push_str("table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 12px 3px 4px;border-bottom:1px solid #e2e6f2}th{color:#55648f}\n");
     o.push_str(".meta{color:#55648f}svg{width:100%;height:auto;display:block;margin:12px auto;max-width:720px}.pozn{font-size:12px;color:#7a86a8;margin-top:20px}\n");
     o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}}\n</style></head><body>\n");
-    o.push_str("<h1>Horoskop – synastrie</h1>\n");
-    for (k, h, z) in [("A", a, za), ("B", b, zb)] {
-        o.push_str(&format!("<div class=\"meta\">Osoba {}: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", k, esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
+    o.push_str(&format!("<h1>{}</h1>\n", esc(titul)));
+    for (k, h, z) in [(na, a, za), (nb, b, zb)] {
+        o.push_str(&format!("<div class=\"meta\">{}: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", esc(k), esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
     }
-    o.push_str(&svg_kolo_dve(a, Some(b), false, &SVETLA));
-    o.push_str("<h2>Planety</h2><table><tr><th>Těleso</th><th>Osoba A</th><th>Znamení A</th><th>Osoba B</th><th>Znamení B</th></tr>\n");
+    o.push_str(&svg_kolo_dve(a, Some(b), druh, popisek, &SVETLA));
+    o.push_str(&format!("<h2>Planety</h2><table><tr><th>Těleso</th><th>{na}</th><th>Znamení</th><th>{nb}</th><th>Znamení</th></tr>\n", na = esc(na), nb = esc(nb)));
     for i in 0..POCET_TELES {
         o.push_str(&format!(
             "<tr><td>{}{VS} {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
@@ -322,14 +324,16 @@ pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -
             ZNAMENI[znameni(b.telesa[i].lon)].nazev
         ));
     }
-    o.push_str("</table>\n<h2>Aspekty mezi mapami</h2><table><tr><th>Osoba A</th><th>Aspekt</th><th>Osoba B</th><th>Odchylka</th></tr>\n");
-    let mut v = aspekty_mezi(a, b);
-    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
-    for x in v {
-        o.push_str(&format!("<tr><td>{}</td><td>{} {}</td><td>{}</td><td>{:.2}°</td></tr>\n", nazev_bodu_aspektu(x.a), ASPEKT_GLYF[x.druh], ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb));
+    let (h1, h2) = match druh {
+        Druh::Mezi => (na.to_string(), nb.to_string()),
+        _ => (format!("{} (planeta)", nb), format!("{} (bod)", na)),
+    };
+    o.push_str(&format!("</table>\n<h2>Aspekty mezi mapami</h2><table><tr><th>{}</th><th>Aspekt</th><th>{}</th><th>Odchylka</th></tr>\n", esc(&h1), esc(&h2)));
+    for (p, k, q, orb) in radky_aspektu(a, b, druh) {
+        o.push_str(&format!("<tr><td>{}</td><td>{} {}</td><td>{}</td><td>{:.2}°</td></tr>\n", esc(&p), ASPEKT_GLYF[k], ASPEKTY[k].nazev, esc(&q), orb));
     }
     o.push_str("</table>\n");
-    for s in vyklad_synastrie(a, b) {
+    for s in oddily {
         o.push_str(&format!("<h2>{}</h2>\n", esc(&s.nadpis)));
         for r in &s.radky {
             o.push_str(&format!("<p>{}</p>\n", esc(r)));
@@ -337,6 +341,16 @@ pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -
     }
     o.push_str("<div class=\"pozn\">Polohy planet: Keplerovy elementy JPL s doladěním Jupiteru a Saturnu, Měsíc podle řady J. Meeuse; přesnost řádově obloukové minuty.</div>\n</body></html>\n");
     o
+}
+
+/// Textová zpráva se synastrií dvou osob.
+pub fn text_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
+    text_zprava_pary(a, b, Druh::Mezi, "Horoskop – synastrie (vztah dvou map)", "Osoba A", "Osoba B", za, zb, &crate::vztahy::vyklad_synastrie(a, b))
+}
+
+/// HTML zpráva se synastrií.
+pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
+    html_zprava_pary(a, b, Druh::Mezi, "Horoskop – synastrie", "Osoba A", "Osoba B", "uvnitř: osoba A, vně: osoba B", za, zb, &crate::vztahy::vyklad_synastrie(a, b))
 }
 
 fn datum_udalosti(jd: f64, pasmo: &crate::cas::Pasmo) -> String {
@@ -403,7 +417,7 @@ pub fn html_zprava_tranzity(natal: &Horoskop, tr: &Horoskop, za: &Zahlavi, okamz
     o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}tr{break-inside:avoid}}\n</style></head><body>\n");
     o.push_str("<h1>Horoskop – tranzity</h1>\n");
     o.push_str(&format!("<div class=\"meta\">Narození: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n<div class=\"meta\">Tranzity pro: {}</div>\n", esc(&za.datum_cas), esc(&za.misto), natal.lat, natal.lon, esc(&za.soustava), esc(okamzik)));
-    o.push_str(&svg_kolo_dve(natal, Some(tr), true, &SVETLA));
+    o.push_str(&svg_kolo_dve(natal, Some(tr), Druh::Tranzit, "uvnitř: natál, vně: tranzity", &SVETLA));
     o.push_str("<h2>Tranzitní planety</h2><table><tr><th>Těleso</th><th>Poloha</th><th>Znamení</th><th>Natální dům</th><th>Rychlost (°/den)</th></tr>\n");
     for i in 0..10 {
         let t = &tr.telesa[i];
@@ -461,12 +475,12 @@ mod tests {
         let hd = html_zprava_dve(&h, &b, &z, &zb);
         assert!(hd.contains("Praha &lt;test&gt;") && hd.contains("uvnitř: osoba A") && hd.contains("Souhrn vztahu"));
         assert!(text_zprava_dve(&h, &b, &z, &zb).contains("ASPEKTY MEZI MAPAMI"));
-        assert!(svg_kolo_dve(&bez, Some(&b), false, &TMAVA).trim_end().ends_with("</svg>"));
+        assert!(svg_kolo_dve(&bez, Some(&b), Druh::Mezi, "", &TMAVA).trim_end().ends_with("</svg>"));
         // tranzitní planeta přesně na ascendentu natálu: aspekt k ose nesmí shodit kreslení
         let mut tr_osa = spocti(jd_from_ymd_hm(2026, 1, 1, 12, 0), 50.0, 14.4, Soustava::Placidus, false);
         tr_osa.telesa[0].lon = h.domy.as_ref().unwrap().asc;
         assert!(crate::tranzity::aspekty_tranzit(&h, &tr_osa).iter().any(|x| x.a == 0 && x.b == 10));
-        assert!(svg_kolo_dve(&h, Some(&tr_osa), true, &SVETLA).contains("</svg>"));
+        assert!(svg_kolo_dve(&h, Some(&tr_osa), Druh::Tranzit, "", &SVETLA).contains("</svg>"));
         let kal = crate::tranzity::kalendar(&h, jd_from_ymd_hm(2026, 1, 1, 0, 0), jd_from_ymd_hm(2026, 2, 1, 0, 0), &crate::tranzity::Moznosti { mesic: false, rychle: true });
         let pas = crate::cas::Pasmo::Pevne(60);
         let ht = html_zprava_tranzity(&h, &b, &z, "1. 1. 2026", &kal, &pas);

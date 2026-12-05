@@ -3,6 +3,7 @@ pub mod cas;
 pub mod export;
 pub mod horoskop;
 pub mod mista;
+pub mod revoluce;
 pub mod texty;
 pub mod tranzity;
 pub mod vyklad;
