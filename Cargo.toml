@@ -2,8 +2,11 @@
 name = "planety"
 version = "0.1.0"
 edition = "2024"
+default-run = "planety"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
 eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow"] }
 
 [profile.release]

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Horoskop – natální mapa</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#121626;color:#d8def0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+.wrap{display:grid;grid-template-columns:310px 1fr;gap:18px;max-width:1280px;margin:0 auto;padding:16px}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
+aside{background:#1a2036;border-radius:12px;padding:14px 16px}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:13px;margin:14px 0 6px;color:#8fa0d0;text-transform:uppercase;letter-spacing:.06em}
+label{display:block;margin:6px 0 2px;color:#9fb0dc;font-size:12px}
+input,select,button{font:inherit;color:#e6ebfa;background:#222a45;border:1px solid #34406a;border-radius:6px;padding:5px 7px}
+input[type=number]{width:72px}input[type=text]{width:100%}select{width:100%}
+input[type=checkbox]{width:auto;margin-right:6px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{cursor:pointer}button:hover{background:#2c3760}
+.zal{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;padding:6px 12px;color:#9fb0dc}
+.zal.akt{color:#fff;border-bottom-color:#5aa0f0}
+main{min-width:0}.tabs{display:flex;gap:4px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #2a3356;margin-bottom:10px}
+#souhrn{margin-left:auto;color:#9fb0dc;padding-right:6px}
+#info{color:#9fb0dc;font-size:12.5px;margin-bottom:8px;min-height:20px}.chyba{color:#f08070}.var{color:#e6aa5a}
+#vysledek svg{width:100%;max-width:780px;height:auto;display:block;margin:0 auto}
+table{border-collapse:collapse;width:100%;max-width:760px}th,td{text-align:left;padding:4px 14px 4px 6px;border-bottom:1px solid #232b48}th{color:#8fa0d0;font-weight:600}
+h3{margin:16px 0 6px;font-size:15px;color:#c8d4f4}p{margin:0 0 8px;max-width:820px}
+.pozn{font-size:12px;color:#7f8db8;margin-top:14px}
+</style></head><body>
+<div class="wrap">
+<aside>
+<h1>Horoskop</h1><div style="color:#8fa0d0;font-size:12px">natální mapa, západní tropický zvěrokruh</div>
+<h2>Narození</h2>
+<div class="row"><label style="margin:0">Datum</label><input id="den" type="number" min="1" max="31" style="width:56px"> . <input id="mes" type="number" min="1" max="12" style="width:56px"> . <input id="rok" type="number" min="1800" max="2200" style="width:76px"></div>
+<div class="row" id="hodmin" style="margin-top:6px"><label style="margin:0">Čas</label><input id="hod" type="number" min="0" max="23" style="width:56px"> : <input id="min" type="number" min="0" max="59" style="width:56px"><button id="ted" type="button">Teď</button></div>
+<label><input id="znamy" type="checkbox" checked>Čas narození znám (jinak poledne, bez domů)</label>
+<h2>Místo</h2>
+<input id="filtr" type="text" placeholder="hledat místo…"><select id="misto" size="1" style="margin-top:6px"></select>
+<div class="row" style="margin-top:8px"><label style="margin:0">Šířka (N+)</label><input id="lat" type="number" step="0.0001" style="width:104px"></div>
+<div class="row" style="margin-top:6px"><label style="margin:0">Délka (E+)</label><input id="lon" type="number" step="0.0001" style="width:104px"></div>
+<div class="row" style="margin-top:8px"><input id="vlozeno" type="text" placeholder="vložit z map: 50.0755, 14.4378" style="flex:1"><button id="pouzit" type="button">Použít</button></div>
+<h2>Časové pásmo</h2>
+<select id="zona"></select>
+<label><input id="pevne" type="checkbox">Pevný posun od UTC</label>
+<div id="posunbox" class="row" style="display:none"><span>Posun v hodinách</span><input id="posun" type="number" step="0.25" value="0" style="width:80px"></div>
+<h2>Domy</h2><select id="soustava"></select>
+<div class="pozn">Souřadnice měst jsou orientační (střed města, přesnost kolem kilometru). Přesnější místo najdeš v mapách (pravé tlačítko na místo a zkopírovat souřadnice) a vložíš do pole nahoře.</div>
+</aside>
+<main>
+<div class="tabs"><button class="zal akt" type="button">Kolo</button><button class="zal" type="button">Tabulky</button><button class="zal" type="button">Výklad</button><span id="souhrn"></span></div>
+<div id="info"></div><div id="vysledek"></div>
+<div class="pozn">Polohy planet: Keplerovy elementy JPL (E. M. Standish) s doladěním Jupiteru a Saturnu, Měsíc podle řady J. Meeuse; přesnost řádově obloukové minuty. Ověřeno proti JPL Horizons. Výklad je inspirace z tradiční astrologie, ne předpověď.</div>
+</main></div>
+<script>
+const T={"PLANETY": [["Slunce", "☉", "jádro osobnosti, vůle a životní směr"], ["Měsíc", "☽", "city, nálady, potřeba bezpečí a návyky"], ["Merkur", "☿", "myšlení, komunikace a učení"], ["Venuše", "♀", "vztahy, láska, hodnoty a smysl pro krásu"], ["Mars", "♂", "energie, odvaha, touha a schopnost prosadit se"], ["Jupiter", "♃", "růst, štěstí, optimismus a hledání smyslu"], ["Saturn", "♄", "odpovědnost, hranice, disciplína a zrání"], ["Uran", "♅", "svoboda, originalita a náhlé změny"], ["Neptun", "♆", "intuice, představivost, ideály a rozpouštění hranic"], ["Pluto", "♇", "hluboká proměna, moc a obnova"], ["Severní uzel", "☊", "směr osobního růstu a životní úkol"]], "ZNAMENI": [{"n": "Beran", "lok": "v Beranu", "g": "♈", "adv": "přímo, odvážně a s chutí začínat", "slunce": "Slunce v Beranu dává odvahu, přímost a chuť jít první. Člověk potřebuje akci, výzvy a svobodu rozhodovat sám; hůř se snáší čekání a zdlouhavé kompromisy.", "mesic": "Měsíc v Beranu: city jsou rychlé a přímé, vzplanou a brzy odezní. Pocit bezpečí přináší aktivita a samostatnost.", "asc": "navenek působí přímočaře, odvážně a energicky; do situací vstupuje rychle a bez zdlouhavého rozmýšlení.", "mc": "k samostatnosti, vůdčím rolím a podnikání"}, {"n": "Býk", "lok": "v Býku", "g": "♉", "adv": "klidně, vytrvale a s citem pro jistotu a smyslové požitky", "slunce": "Slunce v Býku vede ke klidu, vytrvalosti a smyslu pro hodnotu věcí. Člověk potřebuje jistotu, krásu a pomalejší tempo; je spolehlivý, ale těžko mění zvyklosti.", "mesic": "Měsíc v Býku: city jsou stálé a klidné. Pocit bezpečí přináší pohodlí, dobré jídlo, dotek a předvídatelnost.", "asc": "navenek působí klidně, spolehlivě a pevně; do situací vstupuje pomalu, ale vytrvale.", "mc": "k povoláním s trvalou hodnotou, jako jsou finance, řemeslo, umění nebo práce s přírodou"}, {"n": "Blíženci", "lok": "v Blížencích", "g": "♊", "adv": "zvídavě, pohotově a s potřebou rozmanitosti", "slunce": "Slunce v Blížencích dává zvídavost, výřečnost a rychlý úsudek. Člověk potřebuje rozmanitost, informace a kontakt s lidmi; hrozí roztříštěnost.", "mesic": "Měsíc v Blížencích: nálady se rychle střídají a emoce se zpracovávají mluvením a přemýšlením. Pocit bezpečí přináší informace a kontakt.", "asc": "navenek působí přátelsky, hovorně a pohotově; kontakty navazuje snadno.", "mc": "ke komunikaci, psaní, obchodu, vzdělávání a práci s informacemi"}, {"n": "Rak", "lok": "v Raku", "g": "♋", "adv": "citlivě, pečujícím způsobem a s potřebou bezpečí", "slunce": "Slunce v Raku dává citlivost, péči a silné pouto k rodině a domovu. Člověk potřebuje bezpečí a citovou blízkost; snaha chránit se však někdy brání otevřenosti.", "mesic": "Měsíc v Raku: city jsou hluboké a ochranitelské, silná je vazba na domov a rodinu. Pocit bezpečí přináší blízkost a péče.", "asc": "navenek působí citlivě, ohleduplně a zdrženlivě; nejprve se chrání a teprve potom se otevře.", "mc": "k povoláním spojeným s péčí, domovem, jídlem nebo rodinou"}, {"n": "Lev", "lok": "ve Lvu", "g": "♌", "adv": "hrdě, velkoryse a s potřebou uznání", "slunce": "Slunce ve Lvu dává sebevědomí, velkorysost a potřebu tvořit a zářit. Člověk potřebuje uznání a vřelé vztahy; hrozí pýcha a snaha být stále středem pozornosti.", "mesic": "Měsíc ve Lvu: city jsou vřelé a dramatické, silná je potřeba být oceněn a milován. Pocit bezpečí přináší pozornost a radost z tvoření.", "asc": "navenek působí sebevědomě, vřele a důstojně; přitahuje pozornost.", "mc": "k tvůrčím a vedoucím rolím, kde je vidět osobní podpis"}, {"n": "Panna", "lok": "v Panně", "g": "♍", "adv": "pečlivě, prakticky a se smyslem pro detail", "slunce": "Slunce v Panně dává pečlivost, praktičnost a touhu být užitečný. Člověk potřebuje řád a smysluplnou práci; často bývá přísný sám na sebe.", "mesic": "Měsíc v Panně: city se projevují zdrženlivě a prakticky, často péčí a pomocí. Pocit bezpečí přináší řád a pocit užitečnosti.", "asc": "navenek působí skromně, ohleduplně a rozvážně; nejprve pozoruje a hodnotí.", "mc": "ke službě, analýze, zdravotnictví a pečlivému řemeslu"}, {"n": "Váhy", "lok": "ve Vahách", "g": "♎", "adv": "diplomaticky, s citem pro harmonii a spravedlnost", "slunce": "Slunce ve Vahách dává cit pro harmonii, spravedlnost a vztahy. Člověk potřebuje partnera a rovnováhu; slabinou bývá váhání při rozhodování.", "mesic": "Měsíc ve Vahách: citová pohoda závisí na harmonii ve vztazích a v okolí. Pocit bezpečí přináší společnost a klid bez konfliktů.", "asc": "navenek působí půvabně, taktně a diplomaticky; snaží se zapůsobit příjemně a vyvážit okolí.", "mc": "k diplomacii, právu, umění a práci ve spolupráci s lidmi"}, {"n": "Štír", "lok": "ve Štíru", "g": "♏", "adv": "intenzivně, do hloubky a s vášní pro pravdu", "slunce": "Slunce ve Štíru dává intenzitu, vytrvalost a schopnost jít do hloubky věcí. Člověk potřebuje upřímnost a proměnu; hrozí podezíravost a ulpívání.", "mesic": "Měsíc ve Štíru: city jsou silné, skryté a ulpívavé. Pocit bezpečí přináší hluboká důvěra a upřímnost.", "asc": "navenek působí zdrženlivě, intenzivně a tajemně; pohled i přítomnost působí silně.", "mc": "k hlubokému zkoumání, psychologii, krizové práci a financím"}, {"n": "Střelec", "lok": "ve Střelci", "g": "♐", "adv": "otevřeně, optimisticky a s touhou po svobodě a poznání", "slunce": "Slunce ve Střelci dává optimismus, otevřenost a touhu po poznání a svobodě. Člověk potřebuje smysl a rozhled; hrozí netrpělivost a přílišná přímost.", "mesic": "Měsíc ve Střelci: city jsou otevřené a optimistické, silná je potřeba volnosti a pohybu. Pocit bezpečí přináší smysl a rozhled.", "asc": "navenek působí otevřeně, optimisticky a přímo; připomíná cestovatele a vypravěče.", "mc": "ke vzdělávání, cestování, publikování a poradenství"}, {"n": "Kozoroh", "lok": "v Kozorohu", "g": "♑", "adv": "vážně, cílevědomě a s respektem k odpovědnosti", "slunce": "Slunce v Kozorohu dává cílevědomost, odpovědnost a trpělivost. Člověk potřebuje budovat něco trvalého a být respektován; hrozí přílišná vážnost a tvrdost.", "mesic": "Měsíc v Kozorohu: city jsou ukázněné a zdrženlivé, projevují se až s důvěrou. Pocit bezpečí přináší jistota, řád a splněné povinnosti.", "asc": "navenek působí vážně, rezervovaně a zodpovědně; budí respekt.", "mc": "ke vedení, správě, organizaci a budování kariéry krok za krokem"}, {"n": "Vodnář", "lok": "ve Vodnáři", "g": "♒", "adv": "nezávisle, originálně a se smyslem pro skupinu a budoucnost", "slunce": "Slunce ve Vodnáři dává nezávislost, originalitu a smysl pro společné dobro. Člověk potřebuje svobodu a nové myšlenky; hrozí odstup a tvrdohlavost.", "mesic": "Měsíc ve Vodnáři: city jsou rozumově zpracované a nezávislé, silná je potřeba odstupu. Pocit bezpečí přináší svoboda a přátelé.", "asc": "navenek působí nezávisle, přátelsky a trochu nekonvenčně; zachovává si odstup.", "mc": "k vědě, technologiím, inovacím a práci pro společnost"}, {"n": "Ryby", "lok": "v Rybách", "g": "♓", "adv": "snivě, soucitně a intuitivně", "slunce": "Slunce v Rybách dává soucit, představivost a vnímavost k jemným nuancím. Člověk potřebuje klid a prostor pro snění; hrozí únik před realitou.", "mesic": "Měsíc v Rybách: city jsou jemné, empatické a snadno přebírají nálady okolí. Pocit bezpečí přináší klid, hudba, příroda a ústraní.", "asc": "navenek působí jemně, snově a vnímavě; přizpůsobuje se okolí.", "mc": "k pomáhajícím, uměleckým a duchovním oborům"}], "DOMY": ["osobnost, vzhled a první dojem", "peníze, majetek a vlastní hodnoty", "komunikace, sourozenci, učení a blízké okolí", "domov, rodina a kořeny", "tvořivost, láska, děti a radost ze života", "práce, každodenní povinnosti a zdraví", "partnerství a spolupráce", "sdílené zdroje, krize a proměna", "cestování, vzdělání, filozofie a víra", "kariéra, povolání a společenské postavení", "přátelé, skupiny a naděje", "podvědomí, ústraní a skryté věci"], "ASPEKT_NAZEV": ["konjunkce", "sextil", "kvadratura", "trigon", "kvinkunx", "opozice"], "ASPEKT_GLYF": ["☌", "*", "□", "△", "Q", "☍"], "ASPEKT_POPIS": ["spojení: oba principy splývají a vzájemně se posilují", "příležitost: oba principy spolupracují, pokud se o to člověk zasadí", "napětí: vyvolává tlak k činu a růst přes překonávání překážek", "přirozená harmonie: oba principy si snadno rozumějí", "potřeba přizpůsobení: oba principy k sobě nesedí a vyžadují úpravu", "polarita: hledání rovnováhy mezi dvěma protilehlými principy"], "ZIVLY": [["oheň", "energie, nadšení a aktivita"], ["země", "praktičnost, stabilita a smysl pro realitu"], ["vzduch", "myšlení, komunikace a kontakt s lidmi"], ["voda", "city, intuice a empatie"]], "MODALITY": [["kardinální", "iniciativa a schopnost začínat"], ["pevná", "vytrvalost a stabilita"], ["proměnlivá", "přizpůsobivost a ochota ke změně"]], "ZPETNY": "Zpětný chod (R) obrací energii planety více dovnitř: tento princip se projevuje méně nápadně, vyžaduje promyšlení a často se k němu člověk vrací.", "UPOZORNENI": "Výklad vychází z tradiční západní astrologie. Je určen jako inspirace a zábava; není to předpověď budoucnosti ani odborná rada.", "MISTA": [["Praha – střed", 50.0755, 14.4378, "Europe/Prague"], ["Praha – Podolí (ÚPMD)", 50.055, 14.416, "Europe/Prague"], ["Praha – Apolinář (VFN)", 50.07, 14.426, "Europe/Prague"], ["Praha – Motol (FN Motol)", 50.074, 14.341, "Europe/Prague"], ["Praha – Na Homolce", 50.0738, 14.334, "Europe/Prague"], ["Praha – Bulovka", 50.1215, 14.444, "Europe/Prague"], ["Praha – Krč (Thomayerova nemocnice)", 50.0405, 14.451, "Europe/Prague"], ["Praha – Vinohrady (FNKV)", 50.0745, 14.4745, "Europe/Prague"], ["Brno – Obilní trh", 49.1957, 16.6065, "Europe/Prague"], ["Brno – Bohunice (FN Brno)", 49.1745, 16.577, "Europe/Prague"], ["Ostrava – Poruba (FN Ostrava)", 49.831, 18.162, "Europe/Prague"], ["Plzeň – Lochotín (FN Plzeň)", 49.7675, 13.3745, "Europe/Prague"], ["Olomouc (FN Olomouc)", 49.5897, 17.267, "Europe/Prague"], ["Hradec Králové (FN)", 50.2062, 15.8274, "Europe/Prague"], ["České Budějovice", 48.9833, 14.4569, "Europe/Prague"], ["Liberec", 50.7737, 15.0532, "Europe/Prague"], ["Pardubice", 50.0343, 15.7812, "Europe/Prague"], ["Zlín", 49.2265, 17.6627, "Europe/Prague"], ["Jihlava", 49.3961, 15.5912, "Europe/Prague"], ["Karlovy Vary", 50.2319, 12.872, "Europe/Prague"], ["Ústí nad Labem", 50.6611, 14.052, "Europe/Prague"], ["Benešov", 49.7815, 14.687, "Europe/Prague"], ["Beroun", 49.9638, 14.072, "Europe/Prague"], ["Blansko", 49.3647, 16.6444, "Europe/Prague"], ["Boskovice", 49.4876, 16.6597, "Europe/Prague"], ["Břeclav", 48.759, 16.882, "Europe/Prague"], ["Bruntál", 49.9883, 17.4647, "Europe/Prague"], ["Česká Lípa", 50.6855, 14.5378, "Europe/Prague"], ["Český Krumlov", 48.8127, 14.3175, "Europe/Prague"], ["Děčín", 50.7822, 14.2148, "Europe/Prague"], ["Domažlice", 49.44, 12.931, "Europe/Prague"], ["Frýdek-Místek", 49.6823, 18.3678, "Europe/Prague"], ["Havířov", 49.7798, 18.4369, "Europe/Prague"], ["Havlíčkův Brod", 49.6078, 15.5806, "Europe/Prague"], ["Hodonín", 48.8489, 17.1324, "Europe/Prague"], ["Cheb", 50.0796, 12.3739, "Europe/Prague"], ["Chomutov", 50.4605, 13.4178, "Europe/Prague"], ["Chrudim", 49.951, 15.7957, "Europe/Prague"], ["Jablonec nad Nisou", 50.7243, 15.171, "Europe/Prague"], ["Jeseník", 50.2294, 17.2055, "Europe/Prague"], ["Jičín", 50.437, 15.3517, "Europe/Prague"], ["Jindřichův Hradec", 49.1444, 15.0028, "Europe/Prague"], ["Karviná", 49.8541, 18.5417, "Europe/Prague"], ["Kladno", 50.1473, 14.1029, "Europe/Prague"], ["Klatovy", 49.3955, 13.295, "Europe/Prague"], ["Kolín", 50.0281, 15.2006, "Europe/Prague"], ["Kroměříž", 49.2979, 17.3931, "Europe/Prague"], ["Krnov", 50.0897, 17.7036, "Europe/Prague"], ["Kutná Hora", 49.9484, 15.2682, "Europe/Prague"], ["Kyjov", 49.01, 17.1228, "Europe/Prague"], ["Litoměřice", 50.5335, 14.1318, "Europe/Prague"], ["Louny", 50.3573, 13.7967, "Europe/Prague"], ["Mělník", 50.3505, 14.4743, "Europe/Prague"], ["Mladá Boleslav", 50.4124, 14.9056, "Europe/Prague"], ["Most", 50.503, 13.6362, "Europe/Prague"], ["Náchod", 50.4144, 16.165, "Europe/Prague"], ["Nové Město na Moravě", 49.5614, 16.0746, "Europe/Prague"], ["Nový Jičín", 49.5942, 18.0103, "Europe/Prague"], ["Nymburk", 50.1862, 15.0418, "Europe/Prague"], ["Opava", 49.9387, 17.9026, "Europe/Prague"], ["Pelhřimov", 49.4306, 15.2206, "Europe/Prague"], ["Písek", 49.3088, 14.1475, "Europe/Prague"], ["Prachatice", 49.012, 13.9987, "Europe/Prague"], ["Prostějov", 49.4719, 17.1127, "Europe/Prague"], ["Přerov", 49.4551, 17.4509, "Europe/Prague"], ["Příbram", 49.6899, 14.0104, "Europe/Prague"], ["Rakovník", 50.1037, 13.7336, "Europe/Prague"], ["Rokycany", 49.7426, 13.5948, "Europe/Prague"], ["Rychnov nad Kněžnou", 50.1629, 16.2748, "Europe/Prague"], ["Semily", 50.6023, 15.3345, "Europe/Prague"], ["Sokolov", 50.1813, 12.6402, "Europe/Prague"], ["Strakonice", 49.2614, 13.9027, "Europe/Prague"], ["Svitavy", 49.7557, 16.4685, "Europe/Prague"], ["Šumperk", 49.9653, 16.9707, "Europe/Prague"], ["Tábor", 49.4144, 14.6578, "Europe/Prague"], ["Teplice", 50.6404, 13.8245, "Europe/Prague"], ["Třebíč", 49.2148, 15.8816, "Europe/Prague"], ["Třinec", 49.6776, 18.6708, "Europe/Prague"], ["Trutnov", 50.561, 15.9127, "Europe/Prague"], ["Turnov", 50.5873, 15.1568, "Europe/Prague"], ["Uherské Hradiště", 49.0698, 17.4597, "Europe/Prague"], ["Ústí nad Orlicí", 49.9739, 16.3936, "Europe/Prague"], ["Valašské Meziříčí", 49.4719, 17.9715, "Europe/Prague"], ["Vsetín", 49.3388, 17.9964, "Europe/Prague"], ["Vyškov", 49.2772, 16.999, "Europe/Prague"], ["Znojmo", 48.8555, 16.0488, "Europe/Prague"], ["Žďár nad Sázavou", 49.5626, 15.9395, "Europe/Prague"], ["Bratislava", 48.1486, 17.1077, "Europe/Bratislava"], ["Košice", 48.7164, 21.2611, "Europe/Bratislava"], ["Vídeň", 48.2082, 16.3738, "Europe/Vienna"], ["Berlín", 52.52, 13.405, "Europe/Berlin"], ["Varšava", 52.2297, 21.0122, "Europe/Warsaw"], ["Budapešť", 47.4979, 19.0402, "Europe/Budapest"], ["Londýn", 51.5074, -0.1278, "Europe/London"], ["Paříž", 48.8566, 2.3522, "Europe/Paris"], ["Řím", 41.9028, 12.4964, "Europe/Rome"], ["Kyjev", 50.4501, 30.5234, "Europe/Kyiv"], ["Moskva", 55.7558, 37.6173, "Europe/Moscow"], ["New York", 40.7128, -74.006, "America/New_York"], ["Chicago", 41.8781, -87.6298, "America/Chicago"], ["Los Angeles", 34.0522, -118.2437, "America/Los_Angeles"], ["Toronto", 43.6532, -79.3832, "America/Toronto"], ["Sydney", -33.8688, 151.2093, "Australia/Sydney"], ["Tokio", 35.6762, 139.6503, "Asia/Tokyo"]], "ZONY": ["Europe/Prague", "Europe/Bratislava", "Europe/Vienna", "Europe/Berlin", "Europe/Warsaw", "Europe/Budapest", "Europe/London", "Europe/Paris", "Europe/Rome", "Europe/Kyiv", "Europe/Moscow", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Toronto", "America/Sao_Paulo", "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "UTC"]};
+const D2R=Math.PI/180, AU_KM=149597870.7;
+// Elementy planet (E. M. Standish, JPL, platnost 1800–2050): [a,a',e,e',I,I',L,L',varpi,varpi',Omega,Omega'] (° , AU, na století)
+const EL={
+ merkur:[0.38709927,0.00000037,0.20563593,0.00001906,7.00497902,-0.00594749,252.25032350,149472.67411175,77.45779628,0.16047689,48.33076593,-0.12534081],
+ venuse:[0.72333566,0.00000390,0.00677672,-0.00004107,3.39467605,-0.00078890,181.97909950,58517.81538729,131.60246718,0.00268329,76.67984255,-0.27769418],
+ zeme:[1.00000261,0.00000562,0.01671123,-0.00004392,-0.00001531,-0.01294668,100.46457166,35999.37244981,102.93768193,0.32327364,0,0],
+ mars:[1.52371034,0.00001847,0.09339410,0.00007882,1.84969142,-0.00813131,-4.55343205,19140.30268499,-23.94362959,0.44441088,49.55953891,-0.29257343],
+ jupiter:[5.20288700,-0.00011607,0.04838624,-0.00013253,1.30439695,-0.00183714,34.39644051,3034.74612775,14.72847983,0.21252668,100.47390909,0.20469106],
+ saturn:[9.53667594,-0.00125060,0.05386179,-0.00050991,2.48599187,0.00193609,49.95424423,1222.49362201,92.59887831,-0.41897216,113.66242448,-0.28867794],
+ uran:[19.18916464,-0.00196176,0.04725744,-0.00004397,0.77263783,-0.00242939,313.23810451,428.48202785,170.95427630,0.40805281,74.01692503,0.04240589],
+ neptun:[30.06992276,0.00026291,0.00859048,0.00005105,1.77004347,0.00035372,-55.12002969,218.45945325,44.96476227,-0.32241464,131.78422574,-0.00508664],
+ pluto:[39.48211675,-0.00031596,0.24882730,0.00005170,17.14001206,0.00004818,238.92903833,145.20780515,224.06891629,-0.04062942,110.30393684,-0.01183482]
+};
+const TELO_EL=[null,null,EL.merkur,EL.venuse,EL.mars,EL.jupiter,EL.saturn,EL.uran,EL.neptun,EL.pluto]; // indexy těles v horoskopu
+function solveKepler(M,e){
+  M=((M+180)%360+360)%360-180; M*=D2R;
+  let E=M+e*Math.sin(M);
+  for(let i=0;i<30;i++){const d=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));E-=d;if(Math.abs(d)<1e-12)break}
+  return E;
+}
+function position(el,T){
+  const a=el[0]+el[1]*T,e=el[2]+el[3]*T,I=(el[4]+el[5]*T)*D2R,L=el[6]+el[7]*T,w=el[8]+el[9]*T,Om=(el[10]+el[11]*T)*D2R;
+  const om=w*D2R-Om,E=solveKepler(L-w,e);
+  const xp=a*(Math.cos(E)-e),yp=a*Math.sqrt(1-e*e)*Math.sin(E);
+  const co=Math.cos(om),so=Math.sin(om),cO=Math.cos(Om),sO=Math.sin(Om),cI=Math.cos(I),sI=Math.sin(I);
+  return [(co*cO-so*sO*cI)*xp+(-so*cO-co*sO*cI)*yp,(co*sO+so*cO*cI)*xp+(-so*sO+co*cO*cI)*yp,so*sI*xp+co*sI*yp];
+}
+// Měsíc: zkrácená Meeusova řada (geocentrická ekliptikální poloha daného data, AU)
+function moonGeo(T){
+  const R=D2R,s=Math.sin,c=Math.cos;
+  const Lp=218.3164477+481267.88123421*T,D=(297.8501921+445267.1114034*T)*R,M=(357.5291092+35999.0502909*T)*R,
+        Mp=(134.9633964+477198.8675055*T)*R,F=(93.2720950+483202.0175233*T)*R,E=1-0.002516*T;
+  const l=Lp+6.288774*s(Mp)+1.274027*s(2*D-Mp)+0.658314*s(2*D)+0.213618*s(2*Mp)-0.185116*E*s(M)-0.114332*s(2*F)
+    +0.058793*s(2*D-2*Mp)+0.057066*E*s(2*D-M-Mp)+0.053322*s(2*D+Mp)+0.045758*E*s(2*D-M)-0.040923*E*s(M-Mp)
+    -0.034720*s(D)-0.030383*E*s(M+Mp);
+  const b=5.128122*s(F)+0.280602*s(Mp+F)+0.277693*s(Mp-F)+0.173238*s(2*D-F)+0.055413*s(2*D+F-Mp)
+    +0.046272*s(2*D-F-Mp)+0.032573*s(2*D+F);
+  const d=385000.56-20905.355*c(Mp)-3699.111*c(2*D-Mp)-2955.968*c(2*D)-569.925*c(2*Mp)+48.888*E*c(M)
+    -3.149*c(2*F)+246.158*c(2*D-2*Mp)-152.138*E*c(2*D-M-Mp)-170.733*c(2*D+Mp)-204.586*E*c(2*D-M)
+    -129.620*E*c(M-Mp)+108.743*c(D)+104.755*E*c(M+Mp);
+  const L2=l*R,B=b*R,r=d/AU_KM;
+  return[r*c(B)*c(L2),r*c(B)*s(L2),r*s(B)];
+}
+const centuries=jd=>(jd-2451545)/36525;
+const norm360=x=>{const r=x%360;return r<0?r+360:r};
+const norm180=x=>{const r=norm360(x);return r>180?r-360:r};
+// ΔT = TT − UT v sekundách (Espenak a Meeus)
+function deltaT(y){
+  let t;
+  if(y<1860){t=Math.max(y,1800)-1800;return 13.72-0.332447*t+0.0068612*t**2+0.0041116*t**3-0.00037436*t**4+0.0000121272*t**5-0.0000001699*t**6+0.000000000875*t**7}
+  if(y<1900){t=y-1860;return 7.62+0.5737*t-0.251754*t**2+0.01680668*t**3-0.0004473624*t**4+t**5/233174}
+  if(y<1920){t=y-1900;return -2.79+1.494119*t-0.0598939*t**2+0.0061966*t**3-0.000197*t**4}
+  if(y<1941){t=y-1920;return 21.20+0.84493*t-0.076100*t**2+0.0020936*t**3}
+  if(y<1961){t=y-1950;return 29.07+0.407*t-t**2/233+t**3/2547}
+  if(y<1986){t=y-1975;return 45.45+1.067*t-t**2/260-t**3/718}
+  if(y<2005){t=y-2000;return 63.86+0.3345*t-0.060374*t**2+0.0017275*t**3+0.000651814*t**4+0.00002373599*t**5}
+  t=Math.min(y,2050)-2000;return 62.92+0.32217*t+0.005589*t**2;
+}
+const jdTT=jdUT=>jdUT+deltaT(2000+(jdUT-2451545)/365.25)/86400;
+function nutace(T){
+  const om=(125.04452-1934.136261*T)*D2R,l=(280.4665+36000.7698*T)*D2R,lp=(218.3165+481267.8813*T)*D2R;
+  return [(-17.20*Math.sin(om)-1.32*Math.sin(2*l)-0.23*Math.sin(2*lp)+0.21*Math.sin(2*om))/3600,
+          (9.20*Math.cos(om)+0.57*Math.cos(2*l)+0.10*Math.cos(2*lp)-0.09*Math.cos(2*om))/3600];
+}
+const sklonStredni=T=>23.4392911-0.0130042*T-1.64e-7*T*T+5.04e-7*T*T*T;
+const precese=T=>(5028.796195*T+1.1054348*T*T)/3600;
+function zeme(jt){
+  const T=centuries(jt),emb=position(EL.zeme,T),m=moonGeo(T),k=1/82.30057;
+  return [emb[0]-m[0]*k,emb[1]-m[1]*k,emb[2]-m[2]*k];
+}
+function lonLat(v){return [Math.atan2(v[1],v[0])/D2R,Math.atan(v[2]/Math.hypot(v[0],v[1]))/D2R]}
+// Empirická korekce Jupiteru a Saturnu vůči JPL Horizons (1900–2050), viz README
+const KOR_JUPITER=[-0.0025373,-0.00047257,[[0.100679405,0.0437750,-0.0325016],[0.016380960,0.0089447,-0.0317693],[0.066720663,-0.0193388,-0.0158023],[0.050339703,-0.0245880,0.0052503],[0.184977851,0.0012781,-0.0081640],[0.083101623,0.0054083,-0.0030042],[0.117060366,0.0040948,0.0010531],[0.151019108,-0.0007961,-0.0033488]]];
+const KOR_SATURN=[0.0269846,0.00139828,[[0.016380960,-0.0320697,0.1065321],[0.035155564,-0.0215758,0.0463767],[0.032761921,0.0122596,0.1394999],[0.050339703,0.0068108,0.0104054],[0.100679405,-0.0086909,0.0046249],[0.067917485,-0.0032764,-0.0094374],[0.033958742,0.0422252,-0.1803499],[0.017577782,0.0190357,0.0072288],[0.084298445,0.0000809,0.0046181]]];
+function korekce(k,jt){
+  const t=Math.min(50,Math.max(-100,(jt-2451545)/365.25));
+  let s=k[0]+k[1]*t;
+  for(const [f,a,b] of k[2]){const w=2*Math.PI*f*t;s+=a*Math.sin(w)+b*Math.cos(w)}
+  return s;
+}
+// Zdánlivá délka (střední rovnodennost data, bez nutace). Těleso: 0 Slunce, 1 Měsíc, 2–9 planety, 10 uzel
+function delkaStredni(b,jt){
+  const T=centuries(jt),p=precese(T),e=zeme(jt);
+  const lsun=lonLat([-e[0],-e[1],-e[2]])[0],kappa=20.49552/3600;
+  if(b===0)return norm360(lsun+p-kappa);
+  if(b===1)return norm360(lonLat(moonGeo(T))[0]);
+  if(b===10)return norm360(125.0445479-1934.1362891*T+0.0020754*T*T+T*T*T/467441);
+  let tau=0,g=[0,0,0];
+  for(let i=0;i<4;i++){
+    const pl=position(TELO_EL[b],centuries(jt-tau));
+    g=[pl[0]-e[0],pl[1]-e[1],pl[2]-e[2]];
+    tau=Math.hypot(g[0],g[1],g[2])*0.0057755183;
+  }
+  const [l,beta]=lonLat(g);
+  const ab=-kappa*Math.cos((lsun-l)*D2R)/Math.cos(beta*D2R);
+  const kor=b===5?korekce(KOR_JUPITER,jt):b===6?korekce(KOR_SATURN,jt):0;
+  return norm360(l+p+ab+kor);
+}
+// Polohy všech 11 těles: [{lon, rychlost}], rychlost ve °/den
+function polohy(jdUT){
+  const jt=jdTT(jdUT),dpsi=nutace(centuries(jt))[0],out=[];
+  for(let b=0;b<11;b++){
+    const l=norm360(delkaStredni(b,jt)+dpsi),h=0.25;
+    out.push({lon:l,rychlost:norm180(delkaStredni(b,jt+h)-delkaStredni(b,jt-h))/(2*h)});
+  }
+  return out;
+}
+const sklonPravy=jt=>sklonStredni(centuries(jt))+nutace(centuries(jt))[1];
+function hvezdnyCasGreenwich(jdUT){
+  const T=centuries(jdUT),gmst=280.46061837+360.98564736629*(jdUT-2451545)+0.000387933*T*T-T*T*T/38710000;
+  const jt=jdTT(jdUT);
+  return norm360(gmst+nutace(centuries(jt))[0]*Math.cos(sklonPravy(jt)*D2R));
+}
+// ---------- Domy ----------
+function ascZRamc(ramc,lat,eps){
+  const th=ramc*D2R,e=eps*D2R;
+  return norm360(Math.atan2(Math.cos(th),-(Math.sin(th)*Math.cos(e)+Math.tan(lat*D2R)*Math.sin(e)))/D2R);
+}
+const mcZRamc=(ramc,eps)=>norm360(Math.atan2(Math.sin(ramc*D2R),Math.cos(ramc*D2R)*Math.cos(eps*D2R))/D2R);
+const delkaZRa=(ra,eps)=>norm360(Math.atan2(Math.sin(ra*D2R),Math.cos(ra*D2R)*Math.cos(eps*D2R))/D2R);
+function placidusCusp(ramc,lat,eps,dum){
+  let ra=ramc+({11:30,12:60,2:120,3:150})[dum];
+  for(let i=0;i<100;i++){
+    const lam=delkaZRa(ra,eps)*D2R,dec=Math.asin(Math.sin(eps*D2R)*Math.sin(lam));
+    const sda=Math.acos(Math.min(1,Math.max(-1,-Math.tan(lat*D2R)*Math.tan(dec))))/D2R;
+    const nra=ramc+({11:sda/3,12:2*sda/3,2:180-2*(180-sda)/3,3:180-(180-sda)/3})[dum];
+    const d=Math.abs(norm180(nra-ra));ra=nra;if(d<1e-11)break;
+  }
+  return delkaZRa(ra,eps);
+}
+function regioCusp(ramc,lat,eps,a){
+  const th=ramc*D2R,ph=lat*D2R,e=eps*D2R,A=a*D2R;
+  const n1=Math.cos(ph)*Math.sin(A),n2=Math.cos(ph)*Math.cos(A),n3=Math.sin(ph)*Math.sin(A);
+  const aa=n1*Math.cos(th)+n2*Math.sin(th),bb=n1*Math.cos(e)*Math.sin(th)-n2*Math.cos(e)*Math.cos(th)+n3*Math.sin(e);
+  const l1=norm360(Math.atan2(-aa,bb)/D2R),l2=norm360(l1+180),l0=delkaZRa(ramc+a,eps);
+  return Math.abs(norm180(l1-l0))<Math.abs(norm180(l2-l0))?l1:l2;
+}
+const SOUSTAVY=["Placidus","Koch","Regiomontanus","Rovnodomní (od ASC)","Celá znamení","Porphyrius"];
+function domyZRamc(ramc,eps,lat,s){
+  const asc=ascZRamc(ramc,lat,eps),mc=mcZRamc(ramc,eps);
+  let soust=s,nahrazeno=false;
+  if((s===0||s===1)&&Math.abs(lat)>90-eps-0.5){soust=5;nahrazeno=true}
+  const c=new Array(12).fill(0);c[0]=asc;c[9]=mc;
+  if(soust===0){c[10]=placidusCusp(ramc,lat,eps,11);c[11]=placidusCusp(ramc,lat,eps,12);c[1]=placidusCusp(ramc,lat,eps,2);c[2]=placidusCusp(ramc,lat,eps,3)}
+  else if(soust===1){
+    const sind=Math.sin(mc*D2R)*Math.sin(eps*D2R),cosd=Math.sqrt(1-sind*sind);
+    const ad3=Math.asin(Math.min(1,Math.max(-1,Math.tan(lat*D2R)*sind/cosd)))/D2R/3;
+    c[10]=ascZRamc(ramc-60-2*ad3,lat,eps);c[11]=ascZRamc(ramc-30-ad3,lat,eps);c[1]=ascZRamc(ramc+30+ad3,lat,eps);c[2]=ascZRamc(ramc+60+2*ad3,lat,eps);
+  }else if(soust===2){c[10]=regioCusp(ramc,lat,eps,30);c[11]=regioCusp(ramc,lat,eps,60);c[1]=regioCusp(ramc,lat,eps,120);c[2]=regioCusp(ramc,lat,eps,150)}
+  else if(soust===5){const d1=norm360(asc-mc);c[10]=norm360(mc+d1/3);c[11]=norm360(mc+2*d1/3);const d2=180-d1;c[1]=norm360(asc+d2/3);c[2]=norm360(asc+2*d2/3)}
+  else if(soust===3){for(let k=0;k<12;k++)c[k]=norm360(asc+30*k)}
+  else{const z=Math.floor(asc/30)*30;for(let k=0;k<12;k++)c[k]=norm360(z+30*k)}
+  if(soust!==3&&soust!==4){for(const [k,o] of [[3,9],[4,10],[5,11],[6,0],[7,1],[8,2]])c[k]=norm360(c[o]+180)}
+  return {cusp:c,asc,mc,soustava:soust,nahrazeno};
+}
+function domy(jdUT,lat,lon,s){
+  const ramc=norm360(hvezdnyCasGreenwich(jdUT)+lon);
+  return domyZRamc(ramc,sklonPravy(jdTT(jdUT)),lat,s);
+}
+function dumPro(lon,c){
+  for(let k=0;k<12;k++){const a=c[k],b=c[(k+1)%12];if(norm360(lon-a)<norm360(b-a))return k+1}
+  return 1;
+}
+// ---------- Aspekty ----------
+const ASPEKTY=[{n:"konjunkce",u:0,orb:8},{n:"sextil",u:60,orb:5},{n:"kvadratura",u:90,orb:7},{n:"trigon",u:120,orb:7},{n:"kvinkunx",u:150,orb:3},{n:"opozice",u:180,orb:8}];
+function aspekty(t,asc,mc){
+  const body=[];for(let i=0;i<10;i++)body.push([i,t[i].lon,t[i].rychlost]);
+  if(asc!=null&&mc!=null){body.push([10,asc,0]);body.push([11,mc,0])}
+  const out=[];
+  for(let i=0;i<body.length;i++)for(let j=i+1;j<body.length;j++){
+    const [a,la,va]=body[i],[b,lb,vb]=body[j];
+    if(a>=10&&b>=10)continue;
+    const sep=Math.abs(norm180(lb-la));
+    ASPEKTY.forEach((d,k)=>{
+      let orb=d.orb;
+      if(a<2||b<2)orb+=1;
+      if(a>=10||b>=10)orb-=1;
+      if(a>=5&&b>=5&&a<10&&b<10)orb-=1;
+      const od=Math.abs(sep-d.u);
+      if(od<=orb){const h=0.01,sep2=Math.abs(norm180((lb+vb*h)-(la+va*h)));out.push({a,b,druh:k,orb:od,blizi:Math.abs(sep2-d.u)<od})}
+    });
+  }
+  return out;
+}
+const znameni=l=>Math.floor(norm360(l)/30)%12;
+function stupneMinuty(l){const v=norm360(l)%30;let s=Math.floor(v),m=Math.floor((v-s)*60);if(m>=60){m=0;s++}return[s,m]}
+function spocti(jdUT,lat,lon,soustava,casZnamy){
+  const telesa=polohy(jdUT),d=casZnamy?domy(jdUT,lat,lon,soustava):null;
+  return {jdUT,lat,lon,telesa,domy:d,aspekty:aspekty(telesa,d&&d.asc,d&&d.mc)};
+}
+// ---------- Čas a časová pásma ----------
+const JD_UNIX=2440587.5;
+function offsetMin(tz,utcMs){ // posun místního času vůči UTC v minutách (desetinně) pro dané pásmo
+  const f=offsetMin.f||(offsetMin.f={});
+  const fmt=f[tz]||(f[tz]=new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric",era:"short"}));
+  const p={};for(const x of fmt.formatToParts(new Date(utcMs)))p[x.type]=x.value;
+  let y=+p.year;if(p.era&&p.era[0]==="B")y=1-y;
+  const d=new Date(0);d.setUTCFullYear(y,+p.month-1,+p.day);d.setUTCHours(+p.hour,+p.minute,+p.second,0);
+  return (d.getTime()-Math.floor(utcMs/1000)*1000)/60000;
+}
+function wallMs(y,m,d,h,mi){const t=new Date(0);t.setUTCFullYear(y,m-1,d);t.setUTCHours(h,mi,0,0);return t.getTime()}
+// místní čas -> {jd, posun (min), posunuto}; pásmo: {tz} nebo {fix: minuty}
+function mistniNaJd(y,m,d,h,mi,pasmo,pokus=0){
+  const g=wallMs(y,m,d,h,mi);
+  if(pasmo.fix!=null)return{jd:(g-pasmo.fix*60000)/86400000+JD_UNIX,posun:pasmo.fix,posunuto:false};
+  const offs=[...new Set([offsetMin(pasmo.tz,g-864e5),offsetMin(pasmo.tz,g+864e5)])];
+  const ok=[];
+  for(const o of offs){const u=g-o*60000;if(Math.abs(offsetMin(pasmo.tz,u)-o)<1e-6)ok.push({u,o})}
+  if(ok.length){ok.sort((a,b)=>a.u-b.u);return{jd:ok[0].u/86400000+JD_UNIX,posun:ok[0].o,posunuto:pokus>0}}
+  if(pokus>0)return null;
+  const r=mistniNaJd(y,m,d,h+1,mi,pasmo,1);return r;
+}
+function jdNaMistni(jd,pasmo){
+  const ms=Math.round((jd-JD_UNIX)*864e5);
+  const o=pasmo.fix!=null?pasmo.fix:offsetMin(pasmo.tz,ms);
+  const d=new Date(ms+o*60000);
+  return{y:d.getUTCFullYear(),m:d.getUTCMonth()+1,d:d.getUTCDate(),h:d.getUTCHours(),mi:d.getUTCMinutes(),posun:o};
+}
+function textPosunu(min){const z=min<0?"-":"+",a=Math.abs(min),h=Math.floor(a/60),m=Math.round(a%60);return "UTC"+z+h+(m?":"+String(m).padStart(2,"0"):"")}
+// ---------- Výklad ----------
+const des=x=>x.toFixed(1).replace(".",",");
+const nazevBoduAspektu=i=>i<10?T.PLANETY[i][0]:i===10?"Ascendent":"Medium coeli";
+const funkceBodu=i=>i<10?T.PLANETY[i][2]:i===10?"první dojem a způsob, jakým se člověk projevuje navenek":"povolání a společenské směřování";
+const textPolohy=l=>{const [s,m]=stupneMinuty(l);return s+"°"+String(m).padStart(2,"0")+"′ "+T.ZNAMENI[znameni(l)].g};
+function vyklad(h){
+  const out=[],t=h.telesa,zn=l=>T.ZNAMENI[znameni(l)];
+  const z=[zn(t[0].lon).slunce,zn(t[1].lon).mesic];
+  if(h.domy){const q=zn(h.domy.asc);z.push("Ascendent "+q.lok+": "+q.asc)}
+  else z.push("Čas narození není znám, proto není určen ascendent ani domy. Měsíc se za den posune o 12 až 15 stupňů, jeho poloha je tedy orientační (poledne).");
+  out.push({nadpis:"Základ horoskopu",radky:z});
+  const p=[];
+  for(let i=0;i<11;i++){
+    const [nazev,glyf,funkce]=T.PLANETY[i],q=zn(t[i].lon),[s,m]=stupneMinuty(t[i].lon);
+    const dum=h.domy?dumPro(t[i].lon,h.domy.cusp):null;
+    let x=glyf+" "+nazev+" "+q.lok+" "+s+"°"+String(m).padStart(2,"0")+"′"+(i<10&&t[i].rychlost<0?" (zpětný)":"")+(dum?", v "+dum+". domě":"")+": princip „"+funkce+"“ se projevuje "+q.adv;
+    if(dum)x+="; uplatňuje se zejména v oblasti: "+T.DOMY[dum-1];
+    p.push(x+".");
+  }
+  out.push({nadpis:"Planety ve znameních a domech",radky:p});
+  if(h.domy)out.push({nadpis:"Povolání a směřování",radky:["Medium coeli "+zn(h.domy.mc).lok+": profesní směřování vede "+zn(h.domy.mc).mc+"."]});
+  const asp=[...h.aspekty].sort((a,b)=>a.orb-b.orb).slice(0,14);
+  const ar=asp.map(a=>nazevBoduAspektu(a.a)+" – "+ASPEKTY[a.druh].n+" – "+nazevBoduAspektu(a.b)+" (odchylka "+des(a.orb)+"°"+(a.a<10&&a.b<10?(a.blizi?", blíží se přesnosti":", vzdaluje se"):"")+"): "+T.ASPEKT_POPIS[a.druh]+". Spojuje oblast „"+funkceBodu(a.a)+"“ s oblastí „"+funkceBodu(a.b)+"“.");
+  out.push({nadpis:"Nejpřesnější aspekty",radky:ar.length?ar:["V horoskopu nejsou výrazné aspekty."]});
+  const ziv=[0,0,0,0],kv=[0,0,0];let n=0;
+  const pridej=l=>{const s=znameni(l);ziv[s%4]++;kv[s%3]++;n++};
+  for(let i=0;i<10;i++)pridej(t[i].lon);
+  if(h.domy)pridej(h.domy.asc);
+  let mx=0,mi=0;for(let i=1;i<4;i++){if(ziv[i]>ziv[mx])mx=i;if(ziv[i]<ziv[mi])mi=i}
+  const r=[];
+  if(ziv[mx]*10>=n*4)r.push("Převládá živel "+T.ZIVLY[mx][0]+" ("+ziv[mx]+" z "+n+"): "+T.ZIVLY[mx][1]+".");else r.push("Živly jsou rozloženy poměrně vyrovnaně.");
+  if(ziv[mi]===0)r.push("Chybí živel "+T.ZIVLY[mi][0]+": "+T.ZIVLY[mi][1]+" si člověk musí hledat vědoměji.");
+  let km=0;for(let i=1;i<3;i++)if(kv[i]>kv[km])km=i;
+  if(kv[km]*10>=n*5)r.push("Převládá "+T.MODALITY[km][0]+" kvalita ("+kv[km]+" z "+n+"): "+T.MODALITY[km][1]+".");
+  out.push({nadpis:"Rovnováha živlů a kvalit",radky:r});
+  const zp=[];for(let i=2;i<10;i++)if(t[i].rychlost<0)zp.push(T.PLANETY[i][0]);
+  if(zp.length)out.push({nadpis:"Zpětný chod",radky:["Zpětné planety: "+zp.join(", ")+". "+T.ZPETNY]});
+  out.push({nadpis:"Upozornění",radky:[T.UPOZORNENI]});
+  return out;
+}
+// ---------- Souřadnice z map ----------
+function ctiSouradnice(s){
+  let t=s.replace(/°/g," ").replace(/;/g," ").trim().split(/\s+/).filter(Boolean);
+  if(t.length===1&&t[0].includes(",")){const i=t[0].indexOf(",");t=[t[0].slice(0,i),t[0].slice(i+1)]}
+  if(t.length!==2)return null;
+  const v=[];
+  for(let x of t){
+    x=x.replace(/,$/,"");let zna=1;
+    const c=x.slice(-1);
+    if(/[A-Za-z]/.test(c)){if("SsWw".includes(c))zna=-1;x=x.slice(0,-1)}
+    const n=parseFloat(x.replace(",","."));if(!isFinite(n)||!/^[-+]?\d+([.,]\d+)?$/.test(x))return null;
+    v.push(n*zna);
+  }
+  return Math.abs(v[0])<=90&&Math.abs(v[1])<=180?v:null;
+}
+// ---------- Uživatelské rozhraní ----------
+const $=id=>document.getElementById(id);
+const PLAN_BARVY=["#ffd65a","#dce2f0","#bebec8","#ffa0c8","#f06450","#f0b46e","#c8be8c","#78dce6","#788cff","#be82dc","#a0c8a0"];
+const ZIV_BARVY=["rgba(190,70,50,.28)","rgba(60,140,70,.28)","rgba(190,170,50,.26)","rgba(60,100,200,.30)"];
+const VS="︎";
+let zalozka=0;
+function nastavMista(){
+  const sel=$("misto");
+  sel.innerHTML="";
+  const f=$("filtr").value.trim().toLowerCase();
+  const o0=document.createElement("option");o0.value="-1";o0.textContent="vlastní souřadnice";sel.appendChild(o0);
+  T.MISTA.forEach((m,i)=>{if(f&&!m[0].toLowerCase().includes(f))return;const o=document.createElement("option");o.value=i;o.textContent=m[0];sel.appendChild(o)});
+}
+function pasmo(){return $("pevne").checked?{fix:Math.round(parseFloat($("posun").value||"0")*60)}:{tz:$("zona").value}}
+function nastavTed(){
+  const j=jdNaMistni(Date.now()/864e5+JD_UNIX,pasmo());
+  $("rok").value=j.y;$("mes").value=j.m;$("den").value=j.d;$("hod").value=j.h;$("min").value=j.mi;
+}
+function cislo(id,def){const v=parseFloat(String($(id).value).replace(",","."));return isFinite(v)?v:def}
+function kolo(h){
+  const S=760,cx=S/2,cy=S/2,R=S/2-34,rz=R*0.86,ra=R*0.38;
+  const ref=h.domy?h.domy.asc:0;
+  const P=(l,r)=>{const f=Math.PI+(l-ref)*D2R;return[cx+r*Math.cos(f),cy-r*Math.sin(f)]};
+  const f=n=>n.toFixed(1);
+  let s='<svg viewBox="0 0 '+S+' '+S+'" xmlns="http://www.w3.org/2000/svg" font-family="\'DejaVu Sans\',\'Segoe UI Symbol\',\'Noto Sans Symbols\',\'Noto Sans Symbols 2\',sans-serif">';
+  s+='<rect width="'+S+'" height="'+S+'" rx="12" fill="#0c101e"/>';
+  const jem="#46527a",sv="#aab8dc";
+  for(let k=0;k<12;k++){
+    const l0=k*30,l1=l0+30,a=P(l0,R),b=P(l1,R),c=P(l1,rz),d=P(l0,rz);
+    s+='<path d="M'+f(a[0])+' '+f(a[1])+' A'+R+' '+R+' 0 0 0 '+f(b[0])+' '+f(b[1])+' L'+f(c[0])+' '+f(c[1])+' A'+rz+' '+rz+' 0 0 1 '+f(d[0])+' '+f(d[1])+' Z" fill="'+ZIV_BARVY[k%4]+'" stroke="'+jem+'" stroke-width="1"/>';
+    const g=P(l0+15,(R+rz)/2);
+    s+='<text x="'+f(g[0])+'" y="'+f(g[1])+'" text-anchor="middle" dominant-baseline="central" font-size="'+f(R*0.075)+'" fill="'+sv+'">'+T.ZNAMENI[k].g+VS+'</text>';
+  }
+  for(let k=0;k<360;k++){const dl=k%10===0?0.03:k%5===0?0.02:0.01,a=P(k,rz),b=P(k,rz-R*dl);s+='<line x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(b[0])+'" y2="'+f(b[1])+'" stroke="'+jem+'" stroke-width=".6"/>'}
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+f(ra)+'" fill="none" stroke="'+jem+'"/>';
+  const zl="#e6c86e";
+  if(h.domy){
+    const d=h.domy;
+    for(let i=0;i<12;i++){
+      const osa=i%3===0,a=P(d.cusp[i],ra),b=P(d.cusp[i],rz);
+      s+='<line x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(b[0])+'" y2="'+f(b[1])+'" stroke="'+(osa?zl:jem)+'" stroke-width="'+(osa?1.8:.9)+'"/>';
+      const mid=d.cusp[i]+norm360(d.cusp[(i+1)%12]-d.cusp[i])/2,q=P(mid,R*0.45);
+      s+='<text x="'+f(q[0])+'" y="'+f(q[1])+'" text-anchor="middle" dominant-baseline="central" font-size="'+f(R*0.045)+'" fill="#7886aa">'+(i+1)+'</text>';
+    }
+    for(const [l,t,c,k] of [[d.asc,"ASC",zl,.05],[d.mc,"MC",zl,.05],[d.asc+180,"DSC","#968c64",.045],[d.mc+180,"IC","#968c64",.045]]){const q=P(l,R+16);s+='<text x="'+f(q[0])+'" y="'+f(q[1])+'" text-anchor="middle" dominant-baseline="central" font-size="'+f(R*k)+'" fill="'+c+'">'+t+'</text>'}
+  }
+  const pt=i=>i<10?h.telesa[i].lon:i===10?h.domy.asc:h.domy.mc;
+  const AB=["#c8c878","#5aa0f0","#e65050","#5aa0f0","#aa78d2","#e65050"];
+  for(const a of h.aspekty){
+    const sila=Math.max(.25,Math.min(1,1-a.orb/8)),A=P(pt(a.a),ra),B=P(pt(a.b),ra);
+    s+='<line x1="'+f(A[0])+'" y1="'+f(A[1])+'" x2="'+f(B[0])+'" y2="'+f(B[1])+'" stroke="'+AB[a.druh]+'" stroke-opacity="'+sila.toFixed(2)+'" stroke-width="'+(1+sila).toFixed(2)+'"/>';
+  }
+  const idx=[...Array(11).keys()].sort((a,b)=>h.telesa[a].lon-h.telesa[b].lon),disp=idx.map(i=>h.telesa[i].lon);
+  for(let it=0;it<80;it++)for(let k=0;k<disp.length;k++){const n=(k+1)%disp.length,d=norm360(disp[n]-disp[k]);if(d<8){const x=(8-d)/2;disp[k]=norm360(disp[k]-x);disp[n]=norm360(disp[n]+x)}}
+  idx.forEach((i,k)=>{
+    const t=h.telesa[i],col=PLAN_BARVY[i],a=P(t.lon,rz),b=P(t.lon,rz-R*0.035),c=P(disp[k],R*0.73+R*0.07),g=P(disp[k],R*0.73),q=P(disp[k],R*0.73-R*0.075);
+    s+='<line x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(b[0])+'" y2="'+f(b[1])+'" stroke="'+col+'" stroke-width="1.2"/>';
+    s+='<line x1="'+f(b[0])+'" y1="'+f(b[1])+'" x2="'+f(c[0])+'" y2="'+f(c[1])+'" stroke="'+col+'" stroke-opacity=".5" stroke-width=".6"/>';
+    s+='<text x="'+f(g[0])+'" y="'+f(g[1])+'" text-anchor="middle" dominant-baseline="central" font-size="'+f(R*0.08)+'" fill="'+col+'">'+T.PLANETY[i][1]+VS+'</text>';
+    s+='<text x="'+f(q[0])+'" y="'+f(q[1])+'" text-anchor="middle" dominant-baseline="central" font-size="'+f(R*0.04)+'" fill="'+col+'" fill-opacity=".85">'+stupneMinuty(t.lon)[0]+"°"+(i<10&&t.rychlost<0?"R":"")+'</text>';
+  });
+  return s+"</svg>";
+}
+function tabulky(h){
+  let s='<h3>Planety</h3><table><tr><th>Těleso</th><th>Poloha</th><th>Znamení</th><th>Dům</th><th>Rychlost (°/den)</th></tr>';
+  h.telesa.forEach((t,i)=>{s+='<tr><td style="color:'+PLAN_BARVY[i]+'">'+T.PLANETY[i][1]+VS+" "+T.PLANETY[i][0]+"</td><td>"+textPolohy(t.lon)+"</td><td>"+T.ZNAMENI[znameni(t.lon)].n+"</td><td>"+(h.domy?dumPro(t.lon,h.domy.cusp):"–")+"</td><td>"+(t.rychlost>=0?"+":"")+t.rychlost.toFixed(3)+(i<10&&t.rychlost<0?"  R":"")+"</td></tr>"});
+  s+="</table>";
+  if(h.domy){
+    s+="<h3>Domy – "+SOUSTAVY[h.domy.soustava]+"</h3><table><tr><th>Dům</th><th>Počátek</th><th>Znamení</th></tr>";
+    h.domy.cusp.forEach((c,i)=>{s+="<tr><td>"+(i+1)+". dům</td><td>"+textPolohy(c)+"</td><td>"+T.ZNAMENI[znameni(c)].n+"</td></tr>"});
+    s+="</table>";
+    if(h.domy.nahrazeno)s+='<p class="var">Ve vysokých zeměpisných šířkách soustava Placidus ani Koch nelze spočítat, použit Porphyrius.</p>';
+  }
+  s+="<h3>Aspekty</h3><table><tr><th>Těleso</th><th>Aspekt</th><th>Těleso</th><th>Odchylka</th></tr>";
+  for(const a of [...h.aspekty].sort((x,y)=>x.orb-y.orb))s+="<tr><td>"+nazevBoduAspektu(a.a)+"</td><td>"+T.ASPEKT_GLYF[a.druh]+" "+ASPEKTY[a.druh].n+"</td><td>"+nazevBoduAspektu(a.b)+"</td><td>"+a.orb.toFixed(2)+"°"+(a.a<10&&a.b<10?(a.blizi?"  blíží se":"  vzdaluje se"):"")+"</td></tr>";
+  return s+"</table>";
+}
+let posledniVyklad="";
+function render(){
+  const y=Math.round(cislo("rok",2000)),m=Math.round(cislo("mes",1)),d=Math.round(cislo("den",1));
+  const znamy=$("znamy").checked,hh=znamy?Math.round(cislo("hod",12)):12,mi=znamy?Math.round(cislo("min",0)):0;
+  $("hodmin").style.opacity=znamy?1:.45;
+  const lat=cislo("lat",50),lon=cislo("lon",14);
+  const info=$("info"),vys=$("vysledek");
+  const ok=y>=1800&&y<=2200&&m>=1&&m<=12&&d>=1&&d<=31&&hh>=0&&hh<24&&mi>=0&&mi<60&&Math.abs(lat)<=89&&Math.abs(lon)<=180;
+  const dt=new Date(Date.UTC(2000,m-1,d));
+  if(!ok||dt.getUTCDate()!==d){info.innerHTML='<span class="chyba">Neplatné datum, čas nebo souřadnice.</span>';vys.innerHTML="";return}
+  let prev;try{prev=mistniNaJd(y,m,d,hh,mi,pasmo())}catch(e){prev=null}
+  if(!prev){info.innerHTML='<span class="chyba">Pro toto pásmo a čas se nepodařilo určit světový čas.</span>';vys.innerHTML="";return}
+  const h=spocti(prev.jd,lat,lon,+$("soustava").value,znamy);
+  const u=jdNaMistni(prev.jd,{fix:0});
+  info.innerHTML="Světový čas "+u.d+". "+u.m+". "+u.y+" "+String(u.h).padStart(2,"0")+":"+String(u.mi).padStart(2,"0")+" ("+textPosunu(prev.posun)+", JD "+prev.jd.toFixed(4)+")"+(prev.posunuto?'<br><span class="var">Zadaný čas v tento den neexistoval (přechod na letní čas), použit o hodinu později.</span>':"")+(h.domy&&h.domy.nahrazeno?'<br><span class="var">Placidus a Koch nelze spočítat ve vysokých šířkách; použit Porphyrius.</span>':"");
+  const V=vyklad(h);
+  posledniVyklad=V.map(o=>o.nadpis.toUpperCase()+"\n"+o.radky.map(r=>"- "+r).join("\n")).join("\n\n");
+  const zn=l=>T.ZNAMENI[znameni(l)].n;
+  $("souhrn").textContent="☉ "+zn(h.telesa[0].lon)+"   ☽ "+zn(h.telesa[1].lon)+(h.domy?"   ASC "+zn(h.domy.asc)+"   MC "+zn(h.domy.mc):"");
+  if(zalozka===0)vys.innerHTML=kolo(h);
+  else if(zalozka===1)vys.innerHTML=tabulky(h);
+  else vys.innerHTML='<button id="kop">Kopírovat výklad</button>'+V.map(o=>"<h3>"+o.nadpis+"</h3>"+o.radky.map(r=>"<p>"+r+"</p>").join("")).join("");
+  const kb=$("kop");if(kb)kb.onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(posledniVyklad);kb.textContent="Zkopírováno"};
+}
+function init(){
+  const zs=$("zona");T.ZONY.forEach(z=>{const o=document.createElement("option");o.value=z;o.textContent=z;zs.appendChild(o)});
+  const ss=$("soustava");SOUSTAVY.forEach((n,i)=>{const o=document.createElement("option");o.value=i;o.textContent=n;ss.appendChild(o)});
+  nastavMista();
+  $("misto").value="0";aplikujMisto();
+  nastavTed();
+  document.querySelectorAll("input,select").forEach(e=>{if(e.id!=="filtr"&&e.id!=="vlozeno")e.addEventListener("input",render);e.addEventListener("change",render)});
+  $("filtr").addEventListener("input",nastavMista);
+  for(const id of["lat","lon"])$(id).addEventListener("input",()=>{$("misto").value="-1"});
+  $("misto").addEventListener("change",()=>{aplikujMisto();render()});
+  $("pevne").addEventListener("change",()=>{$("posunbox").style.display=$("pevne").checked?"":"none";$("zona").disabled=$("pevne").checked;render()});
+  $("ted").onclick=()=>{nastavTed();render()};
+  $("pouzit").onclick=()=>{const v=ctiSouradnice($("vlozeno").value);if(v){$("lat").value=v[0];$("lon").value=v[1];$("misto").value="-1";render()}else $("vlozeno").style.outline="2px solid #e65050"};
+  document.querySelectorAll(".zal").forEach((b,i)=>b.onclick=()=>{zalozka=i;document.querySelectorAll(".zal").forEach((x,j)=>x.classList.toggle("akt",i===j));render()});
+  render();
+}
+function aplikujMisto(){
+  const i=+$("misto").value;if(i<0)return;
+  const m=T.MISTA[i];$("lat").value=m[1];$("lon").value=m[2];
+  if(T.ZONY.includes(m[3])){$("zona").value=m[3];$("pevne").checked=false;$("posunbox").style.display="none";$("zona").disabled=false}
+}
+
+init();
+</script></body></html>

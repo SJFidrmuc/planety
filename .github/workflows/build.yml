@@ -12,5 +12,7 @@ jobs:
       - run: cargo build --release
       - uses: actions/upload-artifact@v4
         with:
-          name: planety-win64
-          path: target/release/planety.exe
+          name: planety-horoskop-win64
+          path: |
+            target/release/planety.exe
+            target/release/horoskop.exe

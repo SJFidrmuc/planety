@@ -78,7 +78,7 @@ pub struct Planet {
     pub marker: f32,
     pub radius_km: f64,
     /// a, a', e, e', I, I', L, L', varpi, varpi', Omega, Omega' (stupně, AU, na století)
-    el: [f64; 12],
+    pub el: [f64; 12],
 }
 
 pub const PLANETS: [Planet; 8] = [
@@ -91,6 +91,9 @@ pub const PLANETS: [Planet; 8] = [
     Planet { name: "Uran", color: 0x8fe3e3, marker: 5.5, radius_km: 25362.0, el: [19.18916464, -0.00196176, 0.04725744, -0.00004397, 0.77263783, -0.00242939, 313.23810451, 428.48202785, 170.95427630, 0.40805281, 74.01692503, 0.04240589] },
     Planet { name: "Neptun", color: 0x5b78ff, marker: 5.5, radius_km: 24622.0, el: [30.06992276, 0.00026291, 0.00859048, 0.00005105, 1.77004347, 0.00035372, -55.12002969, 218.45945325, 44.96476227, -0.32241464, 131.78422574, -0.00508664] },
 ];
+
+/// Pluto (Standish, tabulka 1, platnost 1800-2050) - pro horoskop, v zobrazení planet se nepoužívá.
+pub const PLUTO: Planet = Planet { name: "Pluto", color: 0xb8a58c, marker: 2.5, radius_km: 1188.0, el: [39.48211675, -0.00031596, 0.24882730, 0.00005170, 17.14001206, 0.00004818, 238.92903833, 145.20780515, 224.06891629, -0.04062942, 110.30393684, -0.01183482] };
 
 fn solve_kepler_deg(m_deg: f64, e: f64) -> f64 {
     let m = (((m_deg + 180.0) % 360.0 + 360.0) % 360.0 - 180.0) * D2R;
