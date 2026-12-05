@@ -62,8 +62,17 @@ pub fn svg_kolo(h: &Horoskop) -> String {
 
 /// Kolo horoskopu v zadané paletě.
 pub fn svg_kolo_s(h: &Horoskop, pal: &Paleta) -> String {
+    svg_kolo_dve(h, None, pal)
+}
+
+fn lon_bodu(h: &Horoskop, i: usize) -> f64 {
+    if i < 10 { h.telesa[i].lon } else if i == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc }
+}
+
+/// Kolo horoskopu osoby A; s druhou osobou B vznikne dvojité kolo (A uvnitř, B vně) s aspekty mezi mapami.
+pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, pal: &Paleta) -> String {
     let (s, cx, cy) = (760.0_f64, 380.0_f64, 380.0_f64);
-    let r = s / 2.0 - 34.0;
+    let r = s / 2.0 - 34.0 - if druha.is_some() { 56.0 } else { 0.0 };
     let rz = r * 0.86;
     let ra = r * 0.38;
     let refl = h.domy.as_ref().map(|d| d.asc).unwrap_or(0.0);
@@ -108,37 +117,59 @@ pub fn svg_kolo_s(h: &Horoskop, pal: &Paleta) -> String {
             o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{c}\">{t}</text>\n", q.0, q.1, r * k));
         }
     }
-    let pt = |i: usize| -> f64 {
-        if i < 10 { h.telesa[i].lon } else if i == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc }
-    };
-    for a in &h.aspekty {
+    let cizi = |x: &mut String, a: &Aspekt, la: f64, lb: f64| {
         let sila = (1.0 - a.orb / 8.0).clamp(0.25, 1.0);
-        let (x, y) = (p(pt(a.a), ra), p(pt(a.b), ra));
-        o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"{:.2}\" stroke-width=\"{:.2}\"/>\n", x.0, x.1, y.0, y.1, pal.asp[a.druh], sila, 1.0 + sila));
-    }
-    let mut idx: Vec<usize> = (0..POCET_TELES).collect();
-    idx.sort_by(|a, b| h.telesa[*a].lon.partial_cmp(&h.telesa[*b].lon).unwrap());
-    let mut disp: Vec<f64> = idx.iter().map(|&i| h.telesa[i].lon).collect();
-    for _ in 0..80 {
-        for k in 0..disp.len() {
-            let n = (k + 1) % disp.len();
-            let d = norm360(disp[n] - disp[k]);
-            if d < 8.0 {
-                let x = (8.0 - d) / 2.0;
-                disp[k] = norm360(disp[k] - x);
-                disp[n] = norm360(disp[n] + x);
+        let (u, v) = (p(la, ra), p(lb, ra));
+        x.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"{:.2}\" stroke-width=\"{:.2}\"/>\n", u.0, u.1, v.0, v.1, pal.asp[a.druh], sila, 1.0 + sila));
+    };
+    match druha {
+        None => {
+            for a in &h.aspekty {
+                cizi(&mut o, a, lon_bodu(h, a.a), lon_bodu(h, a.b));
+            }
+        }
+        Some(b) => {
+            for a in &crate::vztahy::aspekty_mezi(h, b) {
+                cizi(&mut o, a, lon_bodu(h, a.a), lon_bodu(b, a.b));
             }
         }
     }
-    for (k, &i) in idx.iter().enumerate() {
-        let t = &h.telesa[i];
-        let col = pal.planety[i];
-        let (a, b, c, g, q) = (p(t.lon, rz), p(t.lon, rz - r * 0.035), p(disp[k], r * 0.73 + r * 0.07), p(disp[k], r * 0.73), p(disp[k], r * 0.73 - r * 0.075));
-        o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"1.2\"/>\n", a.0, a.1, b.0, b.1));
-        o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-opacity=\".5\" stroke-width=\".6\"/>\n", b.0, b.1, c.0, c.1));
-        o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{col}\">{}{VS}</text>\n", g.0, g.1, r * 0.08, PLANETY[i].1));
-        let (st, _) = stupne_minuty(t.lon);
-        o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{col}\" fill-opacity=\".85\">{}°{}</text>\n", q.0, q.1, r * 0.04, st, if i < 10 && t.rychlost < 0.0 { "R" } else { "" }));
+    // planety: osoba A uvnitř prstence znamení, osoba B vně
+    let planety = |x: &mut String, hh: &Horoskop, vnejsi: bool| {
+        let mut idx: Vec<usize> = (0..POCET_TELES).collect();
+        idx.sort_by(|a, b| hh.telesa[*a].lon.partial_cmp(&hh.telesa[*b].lon).unwrap());
+        let mut disp: Vec<f64> = idx.iter().map(|&i| hh.telesa[i].lon).collect();
+        for _ in 0..80 {
+            for k in 0..disp.len() {
+                let n = (k + 1) % disp.len();
+                let d = norm360(disp[n] - disp[k]);
+                if d < 8.0 {
+                    let y = (8.0 - d) / 2.0;
+                    disp[k] = norm360(disp[k] - y);
+                    disp[n] = norm360(disp[n] + y);
+                }
+            }
+        }
+        for (k, &i) in idx.iter().enumerate() {
+            let t = &hh.telesa[i];
+            let col = pal.planety[i];
+            let (a, b, g, q) = if vnejsi {
+                (p(t.lon, r), p(t.lon, r + 8.0), p(disp[k], r + 36.0), p(disp[k], r + 56.0))
+            } else {
+                (p(t.lon, rz), p(t.lon, rz - r * 0.035), p(disp[k], r * 0.73), p(disp[k], r * 0.73 - r * 0.075))
+            };
+            let c = if vnejsi { p(disp[k], r + 22.0) } else { p(disp[k], r * 0.73 + r * 0.07) };
+            x.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"1.2\"/>\n", a.0, a.1, b.0, b.1));
+            x.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-opacity=\".5\" stroke-width=\".6\"/>\n", b.0, b.1, c.0, c.1));
+            x.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{col}\">{}{VS}</text>\n", g.0, g.1, r * 0.08, PLANETY[i].1));
+            let (st, _) = stupne_minuty(t.lon);
+            x.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{col}\" fill-opacity=\".85\">{}°{}</text>\n", q.0, q.1, r * 0.04, st, if i < 10 && t.rychlost < 0.0 { "R" } else { "" }));
+        }
+    };
+    planety(&mut o, h, false);
+    if let Some(b) = druha {
+        planety(&mut o, b, true);
+        o.push_str(&format!("<text x=\"14\" y=\"{:.0}\" font-size=\"13\" fill=\"{}\">uvnitř: osoba A, vně: osoba B</text>\n", s - 14.0, pal.cisla));
     }
     o.push_str("</svg>\n");
     o
@@ -229,6 +260,79 @@ pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
     o
 }
 
+/// Textová zpráva se synastrií dvou osob.
+pub fn text_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
+    use crate::vztahy::*;
+    let mut s = String::from("HOROSKOP – SYNASTRIE (VZTAH DVOU MAP)\n");
+    for (k, h, z) in [("A", a, za), ("B", b, zb)] {
+        s.push_str(&format!("Osoba {}: {}, {} ({:.4}, {:.4}), domy: {}\n", k, z.datum_cas, z.misto, h.lat, h.lon, z.soustava));
+    }
+    s.push_str("\nPOLOHY PLANET (A | B)\n");
+    for i in 0..POCET_TELES {
+        s.push_str(&format!("{:<14} {:<12} {:<11} | {:<12} {}\n", PLANETY[i].0, text_polohy(a.telesa[i].lon), ZNAMENI[znameni(a.telesa[i].lon)].nazev, text_polohy(b.telesa[i].lon), ZNAMENI[znameni(b.telesa[i].lon)].nazev));
+    }
+    s.push_str("\nASPEKTY MEZI MAPAMI\n");
+    let mut v = aspekty_mezi(a, b);
+    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
+    for x in v {
+        s.push_str(&format!("{} (A) – {} – {} (B), odchylka {:.2}°\n", nazev_bodu_aspektu(x.a), ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb));
+    }
+    s.push('\n');
+    for o in vyklad_synastrie(a, b) {
+        s.push_str(&format!("{}\n", o.nadpis.to_uppercase()));
+        for r in &o.radky {
+            s.push_str(&format!("- {}\n", r));
+        }
+        s.push('\n');
+    }
+    s
+}
+
+/// HTML zpráva se synastrií (dvojité kolo, tabulky, aspekty mezi mapami a výklad).
+pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -> String {
+    use crate::vztahy::*;
+    let pol = |l: f64| format!("{}{VS}", text_polohy(l));
+    let mut o = String::new();
+    o.push_str("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Horoskop – synastrie</title>\n<style>\n");
+    o.push_str("body{font:14px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;max-width:820px;margin:24px auto;padding:0 16px;color:#1d2438}\n");
+    o.push_str("h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 6px;border-bottom:1px solid #ccd3e6;padding-bottom:3px}\n");
+    o.push_str("table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 12px 3px 4px;border-bottom:1px solid #e2e6f2}th{color:#55648f}\n");
+    o.push_str(".meta{color:#55648f}svg{width:100%;height:auto;display:block;margin:12px auto;max-width:720px}.pozn{font-size:12px;color:#7a86a8;margin-top:20px}\n");
+    o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}}\n</style></head><body>\n");
+    o.push_str("<h1>Horoskop – synastrie</h1>\n");
+    for (k, h, z) in [("A", a, za), ("B", b, zb)] {
+        o.push_str(&format!("<div class=\"meta\">Osoba {}: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", k, esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
+    }
+    o.push_str(&svg_kolo_dve(a, Some(b), &SVETLA));
+    o.push_str("<h2>Planety</h2><table><tr><th>Těleso</th><th>Osoba A</th><th>Znamení A</th><th>Osoba B</th><th>Znamení B</th></tr>\n");
+    for i in 0..POCET_TELES {
+        o.push_str(&format!(
+            "<tr><td>{}{VS} {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>\n",
+            PLANETY[i].1,
+            PLANETY[i].0,
+            pol(a.telesa[i].lon),
+            ZNAMENI[znameni(a.telesa[i].lon)].nazev,
+            pol(b.telesa[i].lon),
+            ZNAMENI[znameni(b.telesa[i].lon)].nazev
+        ));
+    }
+    o.push_str("</table>\n<h2>Aspekty mezi mapami</h2><table><tr><th>Osoba A</th><th>Aspekt</th><th>Osoba B</th><th>Odchylka</th></tr>\n");
+    let mut v = aspekty_mezi(a, b);
+    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
+    for x in v {
+        o.push_str(&format!("<tr><td>{}</td><td>{} {}</td><td>{}</td><td>{:.2}°</td></tr>\n", nazev_bodu_aspektu(x.a), ASPEKT_GLYF[x.druh], ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb));
+    }
+    o.push_str("</table>\n");
+    for s in vyklad_synastrie(a, b) {
+        o.push_str(&format!("<h2>{}</h2>\n", esc(&s.nadpis)));
+        for r in &s.radky {
+            o.push_str(&format!("<p>{}</p>\n", esc(r)));
+        }
+    }
+    o.push_str("<div class=\"pozn\">Polohy planet: Keplerovy elementy JPL s doladěním Jupiteru a Saturnu, Měsíc podle řady J. Meeuse; přesnost řádově obloukové minuty.</div>\n</body></html>\n");
+    o
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +351,11 @@ mod tests {
         let bez = spocti(jd_from_ymd_hm(1990, 5, 5, 10, 0), 50.0, 14.4, Soustava::Placidus, false);
         assert!(!text_zprava(&bez, &z).contains("DOMY"));
         assert!(svg_kolo(&bez).contains("</svg>"));
+        let b = spocti(jd_from_ymd_hm(1990, 5, 5, 10, 0), 50.0, 14.4, Soustava::Placidus, true);
+        let zb = Zahlavi { datum_cas: "5. 5. 1990".into(), misto: "Praha <test>".into(), soustava: "Placidus".into() };
+        let hd = html_zprava_dve(&h, &b, &z, &zb);
+        assert!(hd.contains("Praha &lt;test&gt;") && hd.contains("uvnitř: osoba A") && hd.contains("Souhrn vztahu"));
+        assert!(text_zprava_dve(&h, &b, &z, &zb).contains("ASPEKTY MEZI MAPAMI"));
+        assert!(svg_kolo_dve(&bez, Some(&b), &TMAVA).trim_end().ends_with("</svg>"));
     }
 }

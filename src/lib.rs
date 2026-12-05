@@ -5,3 +5,4 @@ pub mod horoskop;
 pub mod mista;
 pub mod texty;
 pub mod vyklad;
+pub mod vztahy;

@@ -12,7 +12,7 @@ Platí jen pro offline verzi (Rust). Webová verze se zatím nerozšiřuje.
 | Verze | Obsah | Stav |
 |---|---|---|
 | A | Velikost písma a vysoká rozlišení, tmavý/světlý/automatický režim | hotovo |
-| B | Synastrie: druhá osoba, dvojité kolo, aspekty A×B, domy, výklad | plánováno |
+| B | Synastrie: druhá osoba, dvojité kolo, aspekty A×B, domy, výklad | hotovo |
 | C | Tranzity: vnější kruh kolem natálu, aspekty, kalendář přesných dat včetně zpětných pohybů | plánováno |
 | D | Solární revoluce (Slunce na natální délce) a sekundární progrese | plánováno |
 | E | Kompozit (středy bodů po kratším oblouku) a Davison (střední čas a místo) | plánováno |

@@ -13,7 +13,7 @@ Podrobnosti jsou v `claude/plan-vyvoje.md`. Platí jen pro offline verzi (Rust).
 | Verze | Obsah | Stav |
 |---|---|---|
 | A | Velikost písma, vysoká rozlišení, tmavý/světlý režim | hotovo |
-| B | Synastrie | plánováno |
+| B | Synastrie | hotovo |
 | C | Tranzity včetně kalendáře | plánováno |
 | D | Solární revoluce a sekundární progrese | plánováno |
 | E | Kompozit a Davison | plánováno |
@@ -35,6 +35,10 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
 - Soustavy domů: Placidus (výchozí), Koch, Regiomontanus, rovnodomní, celá znamení, Porphyrius.
   V polárních šířkách se Placidus a Koch nahradí Porphyriem.
 - Pokud neznáš čas narození, odškrtni „čas znám“: počítá se poledne a nezobrazí se domy ani ascendent.
+- Synastrie (vztah dvou lidí): zaškrtni „Dvě osoby“ a zadej narození osoby B. Kolo je dvojité (osoba A uvnitř s jejími
+  domy, osoba B vně) s aspekty mezi oběma mapami. Záložky Tabulky (aspekty A × B, planety obou osob) a Výklad vztahu
+  (souhrn, nejdůležitější vazby, planety jedné osoby v domech druhé), dále samostatný výklad A a B. Export (HTML, SVG, TXT)
+  vyrobí zprávu o synastrii. Orby aspektů mezi mapami jsou užší než v natálu.
 - Vzhled (levý panel): motiv Automaticky (podle systému) / Světlý / Tmavý a velikost rozhraní 70–250 %
   (tlačítka A−, A+, nebo Ctrl a +/−). Volba se pamatuje v `%APPDATA%\Horoskop\nastaveni.txt`.
   Zpráva HTML používá vždy světlé kolo, aby se dobře tiskla.
