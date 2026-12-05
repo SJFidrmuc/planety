@@ -10,13 +10,141 @@ use planety::texty::*;
 use planety::vyklad::*;
 use std::sync::Arc;
 
-const POZADI: Color32 = Color32::from_rgb(12, 16, 30);
-const ZIVLY_BARVY: [Color32; 4] = [
-    Color32::from_rgba_premultiplied(70, 28, 20, 70),
-    Color32::from_rgba_premultiplied(24, 56, 28, 70),
-    Color32::from_rgba_premultiplied(60, 54, 18, 70),
-    Color32::from_rgba_premultiplied(20, 36, 76, 70),
+/// Barvy kola podle motivu.
+struct Pal {
+    pozadi: Color32,
+    jemna: Color32,
+    znameni: Color32,
+    zlata: Color32,
+    dsc: Color32,
+    cisla: Color32,
+    popisek: Color32,
+    ziv: [Color32; 4],
+    konj: Color32,
+    harm: Color32,
+    napj: Color32,
+    jine: Color32,
+}
+
+fn paleta(tmava: bool) -> Pal {
+    if tmava {
+        Pal {
+            pozadi: Color32::from_rgb(12, 16, 30),
+            jemna: Color32::from_rgb(70, 82, 120),
+            znameni: Color32::from_rgb(170, 184, 220),
+            zlata: Color32::from_rgb(230, 200, 110),
+            dsc: Color32::from_rgb(150, 140, 100),
+            cisla: Color32::from_rgb(120, 134, 170),
+            popisek: Color32::from_rgb(130, 144, 180),
+            ziv: [
+                Color32::from_rgba_premultiplied(70, 28, 20, 70),
+                Color32::from_rgba_premultiplied(24, 56, 28, 70),
+                Color32::from_rgba_premultiplied(60, 54, 18, 70),
+                Color32::from_rgba_premultiplied(20, 36, 76, 70),
+            ],
+            konj: Color32::from_rgb(200, 200, 120),
+            harm: Color32::from_rgb(90, 160, 240),
+            napj: Color32::from_rgb(230, 80, 80),
+            jine: Color32::from_rgb(170, 120, 210),
+        }
+    } else {
+        Pal {
+            pozadi: Color32::from_rgb(251, 250, 245),
+            jemna: Color32::from_rgb(154, 163, 192),
+            znameni: Color32::from_rgb(60, 70, 104),
+            zlata: Color32::from_rgb(166, 124, 16),
+            dsc: Color32::from_rgb(138, 122, 80),
+            cisla: Color32::from_rgb(108, 118, 148),
+            popisek: Color32::from_rgb(100, 110, 140),
+            ziv: [
+                Color32::from_rgba_unmultiplied(200, 80, 60, 50),
+                Color32::from_rgba_unmultiplied(70, 150, 80, 50),
+                Color32::from_rgba_unmultiplied(200, 170, 40, 56),
+                Color32::from_rgba_unmultiplied(70, 110, 210, 50),
+            ],
+            konj: Color32::from_rgb(154, 138, 32),
+            harm: Color32::from_rgb(47, 120, 208),
+            napj: Color32::from_rgb(208, 56, 56),
+            jine: Color32::from_rgb(138, 79, 184),
+        }
+    }
+}
+
+const PLANETY_SVETLE: [Color32; 11] = [
+    Color32::from_rgb(201, 138, 0),
+    Color32::from_rgb(90, 101, 128),
+    Color32::from_rgb(107, 107, 120),
+    Color32::from_rgb(208, 80, 140),
+    Color32::from_rgb(200, 64, 46),
+    Color32::from_rgb(192, 122, 32),
+    Color32::from_rgb(122, 112, 64),
+    Color32::from_rgb(26, 154, 168),
+    Color32::from_rgb(63, 82, 208),
+    Color32::from_rgb(138, 69, 176),
+    Color32::from_rgb(79, 138, 79),
 ];
+
+/// Trvalá nastavení vzhledu: motiv (0 automaticky, 1 světlý, 2 tmavý) a měřítko rozhraní.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Vzhled {
+    motiv: u8,
+    meritko: f32,
+}
+
+const MERITKO_MIN: f32 = 0.7;
+const MERITKO_MAX: f32 = 2.5;
+
+fn parsuj_vzhled(t: &str) -> Vzhled {
+    let mut v = Vzhled { motiv: 0, meritko: 1.0 };
+    for r in t.lines() {
+        if let Some((k, x)) = r.split_once('=') {
+            match k.trim() {
+                "motiv" => {
+                    if let Ok(m) = x.trim().parse::<u8>() {
+                        if m <= 2 {
+                            v.motiv = m;
+                        }
+                    }
+                }
+                "meritko" => {
+                    if let Ok(m) = x.trim().replace(',', ".").parse::<f32>() {
+                        if m.is_finite() {
+                            v.meritko = m.clamp(MERITKO_MIN, MERITKO_MAX);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    v
+}
+
+fn cesta_vzhledu() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    Some(base.join("Horoskop").join("nastaveni.txt"))
+}
+
+fn nacti_vzhled() -> Vzhled {
+    cesta_vzhledu().and_then(|c| std::fs::read_to_string(c).ok()).map(|t| parsuj_vzhled(&t)).unwrap_or(Vzhled { motiv: 0, meritko: 1.0 })
+}
+
+fn uloz_vzhled(v: Vzhled) {
+    if let Some(c) = cesta_vzhledu() {
+        if let Some(d) = c.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(c, format!("motiv={}\nmeritko={:.2}\n", v.motiv, v.meritko));
+    }
+}
+
+fn motiv_ctx(ctx: &egui::Context, motiv: u8) {
+    ctx.set_theme(match motiv {
+        1 => egui::ThemePreference::Light,
+        2 => egui::ThemePreference::Dark,
+        _ => egui::ThemePreference::System,
+    });
+}
 const PLANETY_BARVY: [Color32; 11] = [
     Color32::from_rgb(255, 214, 90),
     Color32::from_rgb(220, 226, 240),
@@ -72,6 +200,8 @@ struct App {
     zalozka: usize,
     pozadavek: Option<u8>,
     stav: String,
+    vzhled: Vzhled,
+    tmava: bool,
 }
 
 fn uloz(nazev: &str, obsah: &str) -> Result<std::path::PathBuf, String> {
@@ -99,7 +229,7 @@ fn otevri(cesta: &std::path::Path) {
 impl App {
     fn new() -> Self {
         let m = &MISTA[0];
-        let a = Self { rok: 2000, mes: 1, den: 1, hod: 12, min: 0, cas_znamy: true, misto: 0, filtr: String::new(), lat: m.lat, lon: m.lon, vlozeno: String::new(), zona: 0, pevne: false, posun_h: 0.0, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new() };
+        let a = Self { rok: 2000, mes: 1, den: 1, hod: 12, min: 0, cas_znamy: true, misto: 0, filtr: String::new(), lat: m.lat, lon: m.lon, vlozeno: String::new(), zona: 0, pevne: false, posun_h: 0.0, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new(), vzhled: nacti_vzhled(), tmava: true };
         let mut a = a;
         a.nastav_ted();
         #[cfg(debug_assertions)]
@@ -211,6 +341,39 @@ impl App {
             }
         });
         ui.separator();
+        ui.heading("Vzhled");
+        let mut zmena = false;
+        let jmena = ["Automaticky (podle systému)", "Světlý", "Tmavý"];
+        egui::ComboBox::from_id_salt("motiv").width(260.0).selected_text(jmena[self.vzhled.motiv as usize]).show_ui(ui, |ui| {
+            for (i, j) in jmena.iter().enumerate() {
+                if ui.selectable_value(&mut self.vzhled.motiv, i as u8, *j).changed() {
+                    zmena = true;
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Velikost:");
+            if ui.button("A−").clicked() {
+                self.vzhled.meritko = (self.vzhled.meritko / 1.1).clamp(MERITKO_MIN, MERITKO_MAX);
+                zmena = true;
+            }
+            ui.label(format!("{:.0} %", self.vzhled.meritko * 100.0));
+            if ui.button("A+").clicked() {
+                self.vzhled.meritko = (self.vzhled.meritko * 1.1).clamp(MERITKO_MIN, MERITKO_MAX);
+                zmena = true;
+            }
+            if ui.button("100 %").clicked() {
+                self.vzhled.meritko = 1.0;
+                zmena = true;
+            }
+        });
+        ui.label(egui::RichText::new("Zvětšení jde i klávesami Ctrl a +, Ctrl a −.").small());
+        if zmena {
+            motiv_ctx(ui.ctx(), self.vzhled.motiv);
+            ui.ctx().set_zoom_factor(self.vzhled.meritko);
+            uloz_vzhled(self.vzhled);
+        }
+        ui.separator();
         ui.heading("Export");
         if ui.button("Zpráva HTML (otevře se, jde tisknout do PDF)").clicked() {
             self.pozadavek = Some(0);
@@ -224,6 +387,10 @@ impl App {
         if !self.stav.is_empty() {
             ui.add(egui::Label::new(egui::RichText::new(self.stav.as_str()).small()).wrap());
         }
+    }
+
+    fn pb(&self, i: usize) -> Color32 {
+        if self.tmava { PLANETY_BARVY[i] } else { PLANETY_SVETLE[i] }
     }
 
     fn misto_text(&self) -> String {
@@ -257,7 +424,8 @@ impl App {
     fn kolo(&self, ui: &mut egui::Ui, h: &Horoskop) {
         let (resp, p) = ui.allocate_painter(ui.available_size(), Sense::hover());
         let rect = resp.rect;
-        p.rect_filled(rect, 0.0, POZADI);
+        let pal = paleta(self.tmava);
+        p.rect_filled(rect, 0.0, pal.pozadi);
         let c = rect.center();
         let r = (rect.width().min(rect.height()) / 2.0 - 26.0).max(50.0);
         let ref_lon = h.domy.as_ref().map(|d| d.asc).unwrap_or(0.0);
@@ -265,14 +433,14 @@ impl App {
             let phi = std::f64::consts::PI + (lon - ref_lon) * D2R;
             Pos2::new(c.x + rr * phi.cos() as f32, c.y - rr * phi.sin() as f32)
         };
-        let jemna = Color32::from_rgb(70, 82, 120);
-        let sv = Color32::from_rgb(170, 184, 220);
+        let jemna = pal.jemna;
+        let sv = pal.znameni;
         let r_zv = r * 0.86;
         // znamení
         for s in 0..12 {
             let l0 = s as f64 * 30.0;
             let pts: Vec<Pos2> = (0..=24).map(|k| pos(l0 + 30.0 * k as f64 / 24.0, (r + r_zv) / 2.0)).collect();
-            p.add(Shape::line(pts, Stroke::new(r - r_zv, ZIVLY_BARVY[s % 4])));
+            p.add(Shape::line(pts, Stroke::new(r - r_zv, pal.ziv[s % 4])));
             p.line_segment([pos(l0, r_zv), pos(l0, r)], Stroke::new(1.0, jemna));
             p.text(pos(l0 + 15.0, (r + r_zv) / 2.0), Align2::CENTER_CENTER, ZNAMENI[s].glyf, FontId::proportional(r * 0.075), sv);
         }
@@ -289,27 +457,27 @@ impl App {
         if let Some(d) = &h.domy {
             for i in 0..12 {
                 let osa = i == 0 || i == 3 || i == 6 || i == 9;
-                let col = if osa { Color32::from_rgb(230, 200, 110) } else { jemna };
+                let col = if osa { pal.zlata } else { jemna };
                 p.line_segment([pos(d.cusp[i], r_as), pos(d.cusp[i], r_zv)], Stroke::new(if osa { 1.8 } else { 0.9 }, col));
                 let a = d.cusp[i];
                 let b = d.cusp[(i + 1) % 12];
                 let mid = a + norm360(b - a) / 2.0;
-                p.text(pos(mid, r * 0.45), Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(r * 0.045), Color32::from_rgb(120, 134, 170));
+                p.text(pos(mid, r * 0.45), Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(r * 0.045), pal.cisla);
             }
-            p.text(pos(d.asc, r + 14.0), Align2::CENTER_CENTER, "ASC", FontId::proportional(r * 0.05), Color32::from_rgb(230, 200, 110));
-            p.text(pos(d.mc, r + 14.0), Align2::CENTER_CENTER, "MC", FontId::proportional(r * 0.05), Color32::from_rgb(230, 200, 110));
-            p.text(pos(d.asc + 180.0, r + 14.0), Align2::CENTER_CENTER, "DSC", FontId::proportional(r * 0.045), Color32::from_rgb(150, 140, 100));
-            p.text(pos(d.mc + 180.0, r + 14.0), Align2::CENTER_CENTER, "IC", FontId::proportional(r * 0.045), Color32::from_rgb(150, 140, 100));
+            p.text(pos(d.asc, r + 14.0), Align2::CENTER_CENTER, "ASC", FontId::proportional(r * 0.05), pal.zlata);
+            p.text(pos(d.mc, r + 14.0), Align2::CENTER_CENTER, "MC", FontId::proportional(r * 0.05), pal.zlata);
+            p.text(pos(d.asc + 180.0, r + 14.0), Align2::CENTER_CENTER, "DSC", FontId::proportional(r * 0.045), pal.dsc);
+            p.text(pos(d.mc + 180.0, r + 14.0), Align2::CENTER_CENTER, "IC", FontId::proportional(r * 0.045), pal.dsc);
         }
         // aspekty
         for a in &h.aspekty {
             let la = if a.a < 10 { h.telesa[a.a].lon } else if a.a == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc };
             let lb = if a.b < 10 { h.telesa[a.b].lon } else if a.b == 10 { h.domy.as_ref().unwrap().asc } else { h.domy.as_ref().unwrap().mc };
             let barva = match a.druh {
-                0 => Color32::from_rgb(200, 200, 120),
-                1 | 3 => Color32::from_rgb(90, 160, 240),
-                2 | 5 => Color32::from_rgb(230, 80, 80),
-                _ => Color32::from_rgb(170, 120, 210),
+                0 => pal.konj,
+                1 | 3 => pal.harm,
+                2 | 5 => pal.napj,
+                _ => pal.jine,
             };
             let sila = (1.0 - a.orb / 8.0).clamp(0.25, 1.0) as f32;
             p.line_segment([pos(la, r_as), pos(lb, r_as)], Stroke::new(1.0 + sila, barva.gamma_multiply(sila)));
@@ -332,7 +500,7 @@ impl App {
         }
         for (k, &i) in idx.iter().enumerate() {
             let t = &h.telesa[i];
-            let col = PLANETY_BARVY[i];
+            let col = self.pb(i);
             p.line_segment([pos(t.lon, r_zv), pos(t.lon, r_zv - r * 0.035)], Stroke::new(1.2, col));
             let rp = r * 0.73;
             p.line_segment([pos(t.lon, r_zv - r * 0.035), pos(disp[k], rp + r * 0.07)], Stroke::new(0.5, col.gamma_multiply(0.5)));
@@ -343,7 +511,7 @@ impl App {
             p.text(pos(disp[k], rp - r * 0.075), Align2::CENTER_CENTER, r_txt, FontId::proportional(r * 0.04), col.gamma_multiply(0.85));
         }
         // popisek
-        p.text(Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, format!("{}{}", Soustava::VSE[self.soustava].nazev(), if h.domy.as_ref().map(|d| d.nahrazeno).unwrap_or(false) { " (nahrazeno Porphyriem)" } else { "" }), FontId::proportional(13.0), Color32::from_rgb(130, 144, 180));
+        p.text(Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, format!("{}{}", Soustava::VSE[self.soustava].nazev(), if h.domy.as_ref().map(|d| d.nahrazeno).unwrap_or(false) { " (nahrazeno Porphyriem)" } else { "" }), FontId::proportional(13.0), pal.popisek);
     }
 
     fn tabulky(&self, ui: &mut egui::Ui, h: &Horoskop) {
@@ -356,7 +524,7 @@ impl App {
                 ui.end_row();
                 for i in 0..POCET_TELES {
                     let t = &h.telesa[i];
-                    ui.colored_label(PLANETY_BARVY[i], format!("{} {}", PLANETY[i].1, PLANETY[i].0));
+                    ui.colored_label(self.pb(i), format!("{} {}", PLANETY[i].1, PLANETY[i].0));
                     ui.label(text_polohy(t.lon));
                     ui.label(ZNAMENI[znameni(t.lon)].nazev);
                     ui.label(cislo_domu(h, t.lon).map(|d| d.to_string()).unwrap_or("–".into()));
@@ -427,6 +595,16 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.tmava = ui.visuals().dark_mode;
+        let z = ui.ctx().zoom_factor();
+        if (z - self.vzhled.meritko).abs() > 0.005 {
+            // změna klávesami Ctrl +/−
+            self.vzhled.meritko = z.clamp(MERITKO_MIN, MERITKO_MAX);
+            if (z - self.vzhled.meritko).abs() > 0.005 {
+                ui.ctx().set_zoom_factor(self.vzhled.meritko);
+            }
+            uloz_vzhled(self.vzhled);
+        }
         egui::Panel::left("vstup").default_size(300.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.ovladani(ui));
         });
@@ -486,9 +664,11 @@ fn main() -> eframe::Result {
         "Horoskop – natální mapa",
         options,
         Box::new(|cc| {
-            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            let app = App::new();
+            motiv_ctx(&cc.egui_ctx, app.vzhled.motiv);
+            cc.egui_ctx.set_zoom_factor(app.vzhled.meritko);
             nastav_pismo(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            Ok(Box::new(app))
         }),
     )
 }
@@ -496,6 +676,16 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vzhled_cteni() {
+        assert_eq!(parsuj_vzhled(""), Vzhled { motiv: 0, meritko: 1.0 });
+        assert_eq!(parsuj_vzhled("motiv=2\nmeritko=1.5\n"), Vzhled { motiv: 2, meritko: 1.5 });
+        assert_eq!(parsuj_vzhled("motiv=9\nmeritko=99\n"), Vzhled { motiv: 0, meritko: MERITKO_MAX });
+        assert_eq!(parsuj_vzhled("meritko=0,1").meritko, MERITKO_MIN);
+        assert_eq!(parsuj_vzhled("nesmysl\nmeritko=abc").meritko, 1.0);
+        assert_ne!(paleta(true).pozadi, paleta(false).pozadi);
+    }
+
     #[test]
     fn export_do_souboru() {
         let dir = std::env::temp_dir().join(format!("horoskop-test-{}", std::process::id()));

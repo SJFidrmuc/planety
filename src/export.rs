@@ -5,9 +5,43 @@ use crate::horoskop::*;
 use crate::texty::*;
 use crate::vyklad::*;
 
-const PLAN_BARVY: [&str; 11] = ["#ffd65a", "#dce2f0", "#bebec8", "#ffa0c8", "#f06450", "#f0b46e", "#c8be8c", "#78dce6", "#788cff", "#be82dc", "#a0c8a0"];
-const ZIV_BARVY: [&str; 4] = ["rgba(190,70,50,.28)", "rgba(60,140,70,.28)", "rgba(190,170,50,.26)", "rgba(60,100,200,.30)"];
-const ASP_BARVY: [&str; 6] = ["#c8c878", "#5aa0f0", "#e65050", "#5aa0f0", "#aa78d2", "#e65050"];
+/// Barvy kola pro SVG (tmavé pozadí na obrazovku, světlé na tisk).
+pub struct Paleta {
+    pub pozadi: &'static str,
+    pub jemna: &'static str,
+    pub znameni: &'static str,
+    pub zlata: &'static str,
+    pub dsc: &'static str,
+    pub cisla: &'static str,
+    pub ziv: [&'static str; 4],
+    pub planety: [&'static str; 11],
+    pub asp: [&'static str; 6],
+}
+
+pub const TMAVA: Paleta = Paleta {
+    pozadi: "#0c101e",
+    jemna: "#46527a",
+    znameni: "#aab8dc",
+    zlata: "#e6c86e",
+    dsc: "#968c64",
+    cisla: "#7886aa",
+    ziv: ["rgba(190,70,50,.28)", "rgba(60,140,70,.28)", "rgba(190,170,50,.26)", "rgba(60,100,200,.30)"],
+    planety: ["#ffd65a", "#dce2f0", "#bebec8", "#ffa0c8", "#f06450", "#f0b46e", "#c8be8c", "#78dce6", "#788cff", "#be82dc", "#a0c8a0"],
+    asp: ["#c8c878", "#5aa0f0", "#e65050", "#5aa0f0", "#aa78d2", "#e65050"],
+};
+
+pub const SVETLA: Paleta = Paleta {
+    pozadi: "#fbfaf5",
+    jemna: "#9aa3c0",
+    znameni: "#3c4668",
+    zlata: "#a67c10",
+    dsc: "#8a7a50",
+    cisla: "#6c7694",
+    ziv: ["rgba(200,80,60,.20)", "rgba(70,150,80,.20)", "rgba(200,170,40,.22)", "rgba(70,110,210,.20)"],
+    planety: ["#c98a00", "#5a6580", "#6b6b78", "#d0508c", "#c8402e", "#c07a20", "#7a7040", "#1a9aa8", "#3f52d0", "#8a45b0", "#4f8a4f"],
+    asp: ["#9a8a20", "#2f78d0", "#d03838", "#2f78d0", "#8a4fb8", "#d03838"],
+};
+
 const VS: &str = "\u{FE0E}";
 
 /// Popis narození do záhlaví zprávy.
@@ -23,6 +57,11 @@ fn esc(s: &str) -> String {
 
 /// Kolo horoskopu jako samostatný SVG dokument.
 pub fn svg_kolo(h: &Horoskop) -> String {
+    svg_kolo_s(h, &TMAVA)
+}
+
+/// Kolo horoskopu v zadané paletě.
+pub fn svg_kolo_s(h: &Horoskop, pal: &Paleta) -> String {
     let (s, cx, cy) = (760.0_f64, 380.0_f64, 380.0_f64);
     let r = s / 2.0 - 34.0;
     let rz = r * 0.86;
@@ -32,18 +71,19 @@ pub fn svg_kolo(h: &Horoskop) -> String {
         let f = std::f64::consts::PI + (l - refl) * D2R;
         (cx + rr * f.cos(), cy - rr * f.sin())
     };
-    let (jem, sv, zl) = ("#46527a", "#aab8dc", "#e6c86e");
+    let (jem, sv, zl) = (pal.jemna, pal.znameni, pal.zlata);
+    let bg = pal.pozadi;
     let mut o = String::new();
     o.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {s} {s}\" width=\"{s}\" height=\"{s}\" font-family=\"'DejaVu Sans','Segoe UI Symbol','Noto Sans Symbols','Noto Sans Symbols 2',sans-serif\">\n"
     ));
-    o.push_str(&format!("<rect width=\"{s}\" height=\"{s}\" rx=\"12\" fill=\"#0c101e\"/>\n"));
+    o.push_str(&format!("<rect width=\"{s}\" height=\"{s}\" rx=\"12\" fill=\"{bg}\"/>\n"));
     for k in 0..12 {
         let (l0, l1) = (k as f64 * 30.0, k as f64 * 30.0 + 30.0);
         let (a, b, c, d) = (p(l0, r), p(l1, r), p(l1, rz), p(l0, rz));
         o.push_str(&format!(
             "<path d=\"M{:.1} {:.1} A{r:.1} {r:.1} 0 0 0 {:.1} {:.1} L{:.1} {:.1} A{rz:.1} {rz:.1} 0 0 1 {:.1} {:.1} Z\" fill=\"{}\" stroke=\"{jem}\" stroke-width=\"1\"/>\n",
-            a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1, ZIV_BARVY[k % 4]
+            a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1, pal.ziv[k % 4]
         ));
         let g = p(l0 + 15.0, (r + rz) / 2.0);
         o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{sv}\">{}{VS}</text>\n", g.0, g.1, r * 0.075, ZNAMENI[k].glyf));
@@ -61,9 +101,9 @@ pub fn svg_kolo(h: &Horoskop) -> String {
             o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-width=\"{}\"/>\n", a.0, a.1, b.0, b.1, if osa { zl } else { jem }, if osa { 1.8 } else { 0.9 }));
             let mid = d.cusp[i] + norm360(d.cusp[(i + 1) % 12] - d.cusp[i]) / 2.0;
             let q = p(mid, r * 0.45);
-            o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"#7886aa\">{}</text>\n", q.0, q.1, r * 0.045, i + 1));
+            o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{}\">{}</text>\n", q.0, q.1, r * 0.045, pal.cisla, i + 1));
         }
-        for (l, t, c, k) in [(d.asc, "ASC", zl, 0.05), (d.mc, "MC", zl, 0.05), (d.asc + 180.0, "DSC", "#968c64", 0.045), (d.mc + 180.0, "IC", "#968c64", 0.045)] {
+        for (l, t, c, k) in [(d.asc, "ASC", zl, 0.05), (d.mc, "MC", zl, 0.05), (d.asc + 180.0, "DSC", pal.dsc, 0.045), (d.mc + 180.0, "IC", pal.dsc, 0.045)] {
             let q = p(l, r + 16.0);
             o.push_str(&format!("<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" dominant-baseline=\"central\" font-size=\"{:.1}\" fill=\"{c}\">{t}</text>\n", q.0, q.1, r * k));
         }
@@ -74,7 +114,7 @@ pub fn svg_kolo(h: &Horoskop) -> String {
     for a in &h.aspekty {
         let sila = (1.0 - a.orb / 8.0).clamp(0.25, 1.0);
         let (x, y) = (p(pt(a.a), ra), p(pt(a.b), ra));
-        o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"{:.2}\" stroke-width=\"{:.2}\"/>\n", x.0, x.1, y.0, y.1, ASP_BARVY[a.druh], sila, 1.0 + sila));
+        o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\" stroke-opacity=\"{:.2}\" stroke-width=\"{:.2}\"/>\n", x.0, x.1, y.0, y.1, pal.asp[a.druh], sila, 1.0 + sila));
     }
     let mut idx: Vec<usize> = (0..POCET_TELES).collect();
     idx.sort_by(|a, b| h.telesa[*a].lon.partial_cmp(&h.telesa[*b].lon).unwrap());
@@ -92,7 +132,7 @@ pub fn svg_kolo(h: &Horoskop) -> String {
     }
     for (k, &i) in idx.iter().enumerate() {
         let t = &h.telesa[i];
-        let col = PLAN_BARVY[i];
+        let col = pal.planety[i];
         let (a, b, c, g, q) = (p(t.lon, rz), p(t.lon, rz - r * 0.035), p(disp[k], r * 0.73 + r * 0.07), p(disp[k], r * 0.73), p(disp[k], r * 0.73 - r * 0.075));
         o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"1.2\"/>\n", a.0, a.1, b.0, b.1));
         o.push_str(&format!("<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-opacity=\".5\" stroke-width=\".6\"/>\n", b.0, b.1, c.0, c.1));
@@ -141,7 +181,7 @@ pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
     o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}}\n</style></head><body>\n");
     o.push_str("<h1>Horoskop – natální mapa</h1>\n");
     o.push_str(&format!("<div class=\"meta\">Narození: {} &middot; místo: {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
-    o.push_str(&svg_kolo(h));
+    o.push_str(&svg_kolo_s(h, &SVETLA));
     o.push_str("<h2>Planety</h2><table><tr><th>Těleso</th><th>Poloha</th><th>Znamení</th><th>Dům</th><th>Rychlost (°/den)</th></tr>\n");
     for i in 0..POCET_TELES {
         let t = &h.telesa[i];

@@ -7,6 +7,17 @@ Dvě jednoduché aplikace v Rustu (eframe/egui) pro Windows 64, které sdílejí
 
 K horoskopu existuje i webová verze: `web/horoskop.html` (jeden soubor, stačí otevřít v prohlížeči).
 
+## Plán
+Podrobnosti jsou v `claude/plan-vyvoje.md`. Platí jen pro offline verzi (Rust).
+
+| Verze | Obsah | Stav |
+|---|---|---|
+| A | Velikost písma, vysoká rozlišení, tmavý/světlý režim | hotovo |
+| B | Synastrie | plánováno |
+| C | Tranzity včetně kalendáře | plánováno |
+| D | Solární revoluce a sekundární progrese | plánováno |
+| E | Kompozit a Davison | plánováno |
+
 ## Sestavení
 1. Nainstaluj Rust z https://rustup.rs (na Windows zvol MSVC toolchain).
 2. `cargo build --release`
@@ -24,6 +35,9 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
 - Soustavy domů: Placidus (výchozí), Koch, Regiomontanus, rovnodomní, celá znamení, Porphyrius.
   V polárních šířkách se Placidus a Koch nahradí Porphyriem.
 - Pokud neznáš čas narození, odškrtni „čas znám“: počítá se poledne a nezobrazí se domy ani ascendent.
+- Vzhled (levý panel): motiv Automaticky (podle systému) / Světlý / Tmavý a velikost rozhraní 70–250 %
+  (tlačítka A−, A+, nebo Ctrl a +/−). Volba se pamatuje v `%APPDATA%\Horoskop\nastaveni.txt`.
+  Zpráva HTML používá vždy světlé kolo, aby se dobře tiskla.
 - Export (levý panel): zpráva HTML (kolo, tabulky a výklad; otevře se v prohlížeči a jde vytisknout nebo uložit do PDF),
   kolo jako SVG a textový výklad. Soubory se ukládají do `Dokumenty\Horoskopy`.
 - Záložky: Kolo (kresba horoskopu), Tabulky (polohy, domy, aspekty), Výklad (text, jde zkopírovat do schránky).
