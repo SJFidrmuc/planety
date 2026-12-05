@@ -7,6 +7,7 @@ use planety::export::*;
 use planety::horoskop::*;
 use planety::mista::{MISTA, ZONY};
 use planety::texty::*;
+use planety::spolecna::{davison, kompozit, vyklad_vztahove_mapy};
 use planety::revoluce::{progresni_jd, solar_jd, vyklad_progrese, vyklad_revoluce};
 use planety::tranzity::{aspekty_kola, lon_bodu, Druh, Moznosti, Udalost};
 use planety::vyklad::*;
@@ -250,6 +251,8 @@ struct App {
     kal_info: String,
     /// rok solární revoluce
     rok_rev: i32,
+    /// společná mapa páru: 0 kompozit, 1 Davison
+    spolecna: u8,
     soustava: usize,
     zalozka: usize,
     pozadavek: Option<u8>,
@@ -402,7 +405,7 @@ impl App {
     fn new() -> Self {
         let oa = Osoba::new();
         let ted = Cas::ted(&oa.pasmo());
-        let mut a = Self { a: oa, b: Osoba::new(), rezim: 0, dve: false, tr: ted, kal_od: Cas { hod: 0, min: 0, ..ted }, kal_mesicu: 12, kal_mesic: false, kal_rychle: true, kal: Vec::new(), kal_pozadavek: false, kal_info: String::new(), rok_rev: ted.rok, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new(), vzhled: nacti_vzhled(), tmava: true };
+        let mut a = Self { a: oa, b: Osoba::new(), rezim: 0, dve: false, tr: ted, kal_od: Cas { hod: 0, min: 0, ..ted }, kal_mesicu: 12, kal_mesic: false, kal_rychle: true, kal: Vec::new(), kal_pozadavek: false, kal_info: String::new(), rok_rev: ted.rok, spolecna: 0, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new(), vzhled: nacti_vzhled(), tmava: true };
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("HOROSKOP_TEST") {
             // rok,mes,den,hod,min,lat,lon,posun_h,zalozka[,dve]
@@ -415,6 +418,11 @@ impl App {
                     a.kal_pozadavek = true;
                 } else if p.len() >= 10 && (p[9] == 3.0 || p[9] == 4.0) {
                     a.rezim = p[9] as u8;
+                } else if p.len() >= 10 && (p[9] == 5.0 || p[9] == 6.0) {
+                    a.rezim = 5;
+                    a.spolecna = (p[9] - 5.0) as u8;
+                    (a.b.rok, a.b.mes, a.b.den, a.b.hod, a.b.min) = (1990, 11, 20, 14, 30);
+                    (a.b.lat, a.b.lon, a.b.pevne, a.b.posun_h) = (49.1951, 16.6068, true, 1.0);
                 } else if p.len() >= 10 && p[9] > 0.0 {
                     a.rezim = 1;
                     (a.b.rok, a.b.mes, a.b.den, a.b.hod, a.b.min) = (1990, 11, 20, 14, 30);
@@ -433,8 +441,15 @@ impl App {
             ui.radio_value(&mut self.rezim, 2, "Tranzity");
             ui.radio_value(&mut self.rezim, 3, "Solární revoluce");
             ui.radio_value(&mut self.rezim, 4, "Progrese");
+            ui.radio_value(&mut self.rezim, 5, "Společná mapa páru");
         });
-        self.dve = self.rezim == 1;
+        if self.rezim == 5 {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.spolecna, 0, "Kompozit");
+                ui.radio_value(&mut self.spolecna, 1, "Davison");
+            });
+        }
+        self.dve = self.rezim == 1 || self.rezim == 5;
         ui.separator();
         self.a.ovladani(ui, if self.dve { "Osoba A – narození" } else { "Narození" }, "a");
         if self.dve {
@@ -564,6 +579,65 @@ impl App {
 
     fn pb(&self, i: usize) -> Color32 {
         if self.tmava { PLANETY_BARVY[i] } else { PLANETY_SVETLE[i] }
+    }
+
+    /// Společná mapa páru (kompozit nebo Davison): záhlaví, záložky a export.
+    fn spolecna_ui(&mut self, ui: &mut egui::Ui, ha: &Horoskop, hb: &Horoskop, pa: Prevod, pb: Prevod) {
+        let sou = Soustava::VSE[self.soustava];
+        let (hs, nazev) = if self.spolecna == 0 { (kompozit(ha, hb, sou), "Kompozit") } else { (davison(ha, hb, sou), "Davison") };
+        let odd = vyklad_vztahove_mapy(&hs, nazev);
+        if let Some(druh) = self.pozadavek.take() {
+            let pal = if self.tmava { &TMAVA } else { &SVETLA };
+            let cas = |o: &Osoba| format!("{}. {}. {} {}", o.den, o.mes, o.rok, if o.cas_znamy { format!("{:02}:{:02}", o.hod, o.min) } else { "čas neznám".to_string() });
+            let (y, m, d, hh, mi, _) = jd_na_mistni(hs.jd_ut, &Pasmo::Pevne(0));
+            let mut datum = format!("A: {}; B: {}", cas(&self.a), cas(&self.b));
+            if self.spolecna == 1 {
+                datum.push_str(&format!("; střední okamžik {}. {}. {} {:02}:{:02} UT", d, m, y, hh, mi));
+            }
+            let za = Zahlavi {
+                datum_cas: datum,
+                misto: format!("A: {}; B: {}; střed {:.4}, {:.4}", self.a.misto_text(), self.b.misto_text(), hs.lat, hs.lon),
+                soustava: hs.domy.as_ref().map(|x| x.soustava.nazev().to_string()).unwrap_or("bez domů".into()),
+            };
+            let titul = format!("Horoskop – {} (společná mapa páru)", nazev.to_lowercase());
+            let zaklad = format!("{}-{}-{}", nazev.to_lowercase(), Self::znacka(&self.a), Self::znacka(&self.b));
+            let (pripona, obsah) = match druh {
+                0 => ("html", html_zprava_vyklad(&hs, &za, &titul, &odd)),
+                1 => ("svg", svg_kolo_s(&hs, pal)),
+                _ => ("txt", text_zprava_vyklad(&hs, &za, &titul, &odd)),
+            };
+            match uloz(&format!("{zaklad}.{pripona}"), &obsah) {
+                Ok(c) => {
+                    self.stav = format!("Uloženo: {}", c.display());
+                    if druh == 0 && !cfg!(test) {
+                        otevri(&c);
+                    }
+                }
+                Err(e) => self.stav = format!("Uložení se nepodařilo: {e}"),
+            }
+        }
+        for (k, pp) in [("A: ", pa), ("B: ", pb)] {
+            let (y, m, d, hh, mi, _) = jd_na_mistni(pp.jd_ut, &Pasmo::Pevne(0));
+            ui.label(format!("{}Světový čas {}. {}. {} {:02}:{:02}   ({}, JD {:.4})", k, d, m, y, hh, mi, text_posunu(pp.posun_min), pp.jd_ut));
+        }
+        ui.label(format!("{}: JD {:.4}, šířka {:.4}, délka {:.4}", nazev, hs.jd_ut, hs.lat, hs.lon));
+        ui.horizontal(|ui| {
+            for (i, t) in ["Kolo", "Tabulky", "Výklad"].iter().enumerate() {
+                ui.selectable_value(&mut self.zalozka, i, *t);
+            }
+            let zn = |l: f64| ZNAMENI[znameni(l)].nazev;
+            let mut s = format!("☉ {}   ☽ {}", zn(hs.telesa[0].lon), zn(hs.telesa[1].lon));
+            if let Some(d) = &hs.domy {
+                s.push_str(&format!("   ASC {}   MC {}", zn(d.asc), zn(d.mc)));
+            }
+            ui.label(s);
+        });
+        ui.separator();
+        match self.zalozka {
+            0 => self.kolo(ui, &hs, None, Druh::Mezi, ""),
+            1 => self.tabulky(ui, &hs, None, Druh::Mezi),
+            _ => self.vyklad_ui(ui, &odd),
+        }
     }
 
     fn zahlavi(o: &Osoba, h: &Horoskop, posun_min: i32) -> Zahlavi {
@@ -753,6 +827,8 @@ impl App {
     }
 
     fn tabulky_osoby(&self, ui: &mut egui::Ui, h: &Horoskop, predpona: &str, id: &str) {
+        // kompozit nemá rychlosti planet, tedy ani zpětný chod ani „blíží se“
+        let bez_rychlosti = h.telesa.iter().all(|t| t.rychlost == 0.0);
         {
             ui.heading(format!("{predpona}Planety"));
             egui::Grid::new((id, "pl")).striped(true).num_columns(5).spacing([18.0, 4.0]).show(ui, |ui| {
@@ -766,7 +842,7 @@ impl App {
                     ui.label(text_polohy(t.lon));
                     ui.label(ZNAMENI[znameni(t.lon)].nazev);
                     ui.label(cislo_domu(h, t.lon).map(|d| d.to_string()).unwrap_or("–".into()));
-                    ui.label(format!("{:+.3}{}", t.rychlost, if i < 10 && t.rychlost < 0.0 { "  R" } else { "" }));
+                    ui.label(if bez_rychlosti { "–".to_string() } else { format!("{:+.3}{}", t.rychlost, if i < 10 && t.rychlost < 0.0 { "  R" } else { "" }) });
                     ui.end_row();
                 }
             });
@@ -798,7 +874,7 @@ impl App {
                     ui.label(nazev_bodu_aspektu(a.a));
                     ui.label(format!("{} {}", ASPEKT_GLYF[a.druh], ASPEKTY[a.druh].nazev));
                     ui.label(nazev_bodu_aspektu(a.b));
-                    ui.label(format!("{:.2}°{}", a.orb, if a.a < 10 && a.b < 10 { if a.blizi { "  blíží se" } else { "  vzdaluje se" } } else { "" }));
+                    ui.label(format!("{:.2}°{}", a.orb, if a.a < 10 && a.b < 10 && !bez_rychlosti { if a.blizi { "  blíží se" } else { "  vzdaluje se" } } else { "" }));
                     ui.end_row();
                 }
             });
@@ -974,7 +1050,7 @@ impl eframe::App for App {
             let h = spocti(p.jd_ut, self.a.lat, self.a.lon, sou, self.a.cas_znamy);
             // druhá mapa: osoba B (synastrie) nebo okamžik tranzitů
             let (hb, pd) = match (self.rezim, pb, ptr) {
-                (1, Some(q), _) => (Some(spocti(q.jd_ut, self.b.lat, self.b.lon, sou, self.b.cas_znamy)), Some(q)),
+                (1 | 5, Some(q), _) => (Some(spocti(q.jd_ut, self.b.lat, self.b.lon, sou, self.b.cas_znamy)), Some(q)),
                 (2, _, Some(q)) => (Some(spocti(q.jd_ut, self.a.lat, self.a.lon, sou, false)), Some(q)),
                 (3, _, _) => {
                     let jd = solar_jd(&h, self.rok_rev);
@@ -987,6 +1063,10 @@ impl eframe::App for App {
                 }
                 _ => (None, None),
             };
+            if self.rezim == 5 {
+                self.spolecna_ui(ui, &h, hb.as_ref().unwrap(), p, pd.unwrap());
+                return;
+            }
             if self.kal_pozadavek {
                 self.kal_pozadavek = false;
                 let (r, m, d) = (self.kal_od.rok, self.kal_od.mes, self.kal_od.den);

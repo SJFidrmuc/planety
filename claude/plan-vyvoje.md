@@ -15,7 +15,7 @@ Platí jen pro offline verzi (Rust). Webová verze se zatím nerozšiřuje.
 | B | Synastrie: druhá osoba, dvojité kolo, aspekty A×B, domy, výklad | hotovo |
 | C | Tranzity: vnější kruh kolem natálu, aspekty, kalendář přesných dat včetně zpětných pohybů | hotovo |
 | D | Solární revoluce (Slunce na natální délce) a sekundární progrese | hotovo |
-| E | Kompozit (středy bodů po kratším oblouku) a Davison (střední čas a místo) | plánováno |
+| E | Kompozit (středy bodů po kratším oblouku) a Davison (střední čas a místo) | hotovo |
 | F | Elekce | odloženo |
 
 ## Poznámky k ověření

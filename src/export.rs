@@ -176,7 +176,12 @@ pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, druh: Druh, popisek:
 
 /// Textová zpráva: záhlaví, polohy, domy, aspekty a výklad.
 pub fn text_zprava(h: &Horoskop, z: &Zahlavi) -> String {
-    let mut s = format!("HOROSKOP – NATÁLNÍ MAPA\nNarození: {}\nMísto: {} ({:.4}, {:.4})\nDomy: {}\n\nPOLOHY\n", z.datum_cas, z.misto, h.lat, h.lon, z.soustava);
+    text_zprava_vyklad(h, z, "Horoskop – natální mapa", &vyklad(h))
+}
+
+/// Textová zpráva jedné mapy s libovolným výkladem (např. společná mapa páru). Pole `z` se vypíše jako řádky Datum, Místo a Domy.
+pub fn text_zprava_vyklad(h: &Horoskop, z: &Zahlavi, titul: &str, oddily: &[Oddil]) -> String {
+    let mut s = format!("{}\n{}: {}\nMísto: {} ({:.4}, {:.4})\nDomy: {}\n\nPOLOHY\n", titul.to_uppercase(), if titul.contains("natální") { "Narození" } else { "Údaje" }, z.datum_cas, z.misto, h.lat, h.lon, z.soustava);
     for i in 0..POCET_TELES {
         let t = &h.telesa[i];
         s.push_str(&format!("{:<14} {}  {}{}\n", PLANETY[i].0, text_polohy(t.lon), ZNAMENI[znameni(t.lon)].nazev, if i < 10 && t.rychlost < 0.0 { "  (zpětný)" } else { "" }));
@@ -188,7 +193,7 @@ pub fn text_zprava(h: &Horoskop, z: &Zahlavi) -> String {
         }
     }
     s.push('\n');
-    for o in vyklad(h) {
+    for o in oddily {
         s.push_str(&format!("{}\n", o.nadpis.to_uppercase()));
         for r in &o.radky {
             s.push_str(&format!("- {}\n", r));
@@ -200,17 +205,24 @@ pub fn text_zprava(h: &Horoskop, z: &Zahlavi) -> String {
 
 /// Samostatná HTML zpráva (kolo, tabulky, výklad). V prohlížeči ji lze vytisknout nebo uložit jako PDF.
 pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
+    html_zprava_vyklad(h, z, "Horoskop – natální mapa", &vyklad(h))
+}
+
+/// HTML zpráva jedné mapy s libovolným výkladem (např. společná mapa páru).
+pub fn html_zprava_vyklad(h: &Horoskop, z: &Zahlavi, titul: &str, oddily: &[Oddil]) -> String {
     // symbol znamení jako text, ne jako barevné emoji
     let pol = |l: f64| format!("{}{VS}", text_polohy(l));
+    // kompozit nemá rychlosti planet, tedy ani zpětný chod ani „blíží se“
+    let bez_rychlosti = h.telesa.iter().all(|t| t.rychlost == 0.0);
     let mut o = String::new();
-    o.push_str("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Horoskop – natální mapa</title>\n<style>\n");
+    o.push_str(&format!("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>{}</title>\n<style>\n", esc(titul)));
     o.push_str("body{font:14px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;max-width:820px;margin:24px auto;padding:0 16px;color:#1d2438}\n");
     o.push_str("h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 6px;border-bottom:1px solid #ccd3e6;padding-bottom:3px}\n");
     o.push_str("table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 12px 3px 4px;border-bottom:1px solid #e2e6f2}th{color:#55648f}\n");
     o.push_str(".meta{color:#55648f}svg{width:100%;height:auto;display:block;margin:12px auto;max-width:720px}.pozn{font-size:12px;color:#7a86a8;margin-top:20px}\n");
     o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}}\n</style></head><body>\n");
-    o.push_str("<h1>Horoskop – natální mapa</h1>\n");
-    o.push_str(&format!("<div class=\"meta\">Narození: {} &middot; místo: {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
+    o.push_str(&format!("<h1>{}</h1>\n", esc(titul)));
+    o.push_str(&format!("<div class=\"meta\">{}: {} &middot; místo: {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", if titul.contains("natální") { "Narození" } else { "Údaje" }, esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
     o.push_str(&svg_kolo_s(h, &SVETLA));
     o.push_str("<h2>Planety</h2><table><tr><th>Těleso</th><th>Poloha</th><th>Znamení</th><th>Dům</th><th>Rychlost (°/den)</th></tr>\n");
     for i in 0..POCET_TELES {
@@ -222,8 +234,8 @@ pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
             pol(t.lon),
             ZNAMENI[znameni(t.lon)].nazev,
             cislo_domu(h, t.lon).map(|d| d.to_string()).unwrap_or("–".into()),
-            t.rychlost,
-            if i < 10 && t.rychlost < 0.0 { "  R" } else { "" }
+            if bez_rychlosti { "–".to_string() } else { format!("{:+.3}", t.rychlost) },
+            if !bez_rychlosti && i < 10 && t.rychlost < 0.0 { "  R" } else { "" }
         ));
     }
     o.push_str("</table>\n");
@@ -245,11 +257,11 @@ pub fn html_zprava(h: &Horoskop, z: &Zahlavi) -> String {
             ASPEKTY[a.druh].nazev,
             nazev_bodu_aspektu(a.b),
             a.orb,
-            if a.a < 10 && a.b < 10 { if a.blizi { "  blíží se" } else { "  vzdaluje se" } } else { "" }
+            if a.a < 10 && a.b < 10 && !bez_rychlosti { if a.blizi { "  blíží se" } else { "  vzdaluje se" } } else { "" }
         ));
     }
     o.push_str("</table>\n");
-    for s in vyklad(h) {
+    for s in oddily {
         o.push_str(&format!("<h2>{}</h2>\n", esc(&s.nadpis)));
         for r in &s.radky {
             o.push_str(&format!("<p>{}</p>\n", esc(r)));

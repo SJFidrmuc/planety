@@ -16,7 +16,7 @@ Podrobnosti jsou v `claude/plan-vyvoje.md`. Platí jen pro offline verzi (Rust).
 | B | Synastrie | hotovo |
 | C | Tranzity včetně kalendáře | hotovo |
 | D | Solární revoluce a sekundární progrese | hotovo |
-| E | Kompozit a Davison | plánováno |
+| E | Kompozit a Davison | hotovo |
 
 ## Sestavení
 1. Nainstaluj Rust z https://rustup.rs (na Windows zvol MSVC toolchain).
@@ -49,6 +49,7 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
   Program najde okamžik, kdy se Slunce vrátí na natální délku (iterace, shoda do 1e-6°), a spočítá pro něj mapu včetně domů.
   Záložky: Kolo revoluce, Natál × revoluce (dvojité kolo), Tabulky, Výklad (téma roku, planety na osách, aspekty k natálu).
 - Sekundární progrese: režim „Progrese“ posune natál podle pravidla den za rok (tropický rok 365,2422 dne) k zadanému datu.
+- Společná mapa páru: režim „Společná mapa páru“ nabízí kompozit (středy odpovídajících bodů po kratším oblouku; domy ze středu MC a průměrné šířky, bez rychlostí planet) a Davisonův horoskop (skutečná mapa pro střední okamžik a místo narození). Kolo, tabulky, výklad a export (HTML, SVG, TXT). Postupy výpočtu domů kompozitu se u autorů liší; nemá nezávislou referenci, ověřena je vnitřní shoda (shodné mapy dají původní mapu).
   Kolo ukazuje natál uvnitř a progresivní planety vně, aspekty mají orb 1°. Progresují se planety; domy a osy zůstávají natální.
 - Vzhled (levý panel): motiv Automaticky (podle systému) / Světlý / Tmavý a velikost rozhraní 70–250 %
   (tlačítka A−, A+, nebo Ctrl a +/−). Volba se pamatuje v `%APPDATA%\Horoskop\nastaveni.txt`.
