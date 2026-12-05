@@ -1,7 +1,11 @@
 name: Sestavení pro Windows
 on:
   push:
+    branches: ['**']
+    tags: ['planety-v*', 'horoskop-v*']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -16,3 +20,17 @@ jobs:
           path: |
             target/release/planety.exe
             target/release/horoskop.exe
+      # Vydání Planet: značka planety-v1.0.0
+      - name: Vydání Planety
+        if: startsWith(github.ref, 'refs/tags/planety-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/planety.exe
+          generate_release_notes: true
+      # Vydání Horoskopu: značka horoskop-v1.0.0
+      - name: Vydání Horoskop
+        if: startsWith(github.ref, 'refs/tags/horoskop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/horoskop.exe
+          generate_release_notes: true

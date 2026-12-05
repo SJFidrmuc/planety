@@ -23,3 +23,7 @@ Platí jen pro offline verzi (Rust). Webová verze se zatím nerozšiřuje.
 - Tranzity a progrese: polohy z ověřeného jádra, ruční kontrola známých tranzitů (např. návrat Saturnu).
 - Synastrie: symetrie A→B a B→A.
 - Kompozit a Davison: nemají nezávislé reference, ověřuje se jen vnitřní konzistence; postup pro domy kompozitu se uvede v textu.
+
+## Vydání
+
+Každý program má vlastní vydání na GitHubu podle značky: `planety-v1.0.0` zveřejní jen `planety.exe`, `horoskop-v1.0.0` jen `horoskop.exe`. Běžné pushe dál vytvářejí jen testovací artefakt. Značka sestaví kód z větve, na které leží.
