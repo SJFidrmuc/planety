@@ -57,7 +57,7 @@ pub fn planety_v_domech(domy_z: &Horoskop, planety_z: &Horoskop) -> Option<Vec<(
 }
 
 /// Důležitost bodu pro řazení aspektů.
-fn vaha(i: usize) -> f64 {
+pub fn vaha(i: usize) -> f64 {
     match i {
         0 | 1 => 3.0,
         2 | 3 | 4 | 10 => 2.0,

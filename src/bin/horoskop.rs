@@ -7,6 +7,7 @@ use planety::export::*;
 use planety::horoskop::*;
 use planety::mista::{MISTA, ZONY};
 use planety::texty::*;
+use planety::tranzity::{Moznosti, Udalost};
 use planety::vyklad::*;
 use std::sync::Arc;
 
@@ -199,17 +200,64 @@ struct Osoba {
     posun_h: f64,
 }
 
+/// Datum a čas pro tranzity a kalendář.
+#[derive(Clone, Copy)]
+struct Cas {
+    rok: i32,
+    mes: u32,
+    den: u32,
+    hod: u32,
+    min: u32,
+}
+
+impl Cas {
+    fn ted(p: &Pasmo) -> Self {
+        let (y, m, d, h, mi, _) = jd_na_mistni(now_jd(), p);
+        Cas { rok: y, mes: m, den: d, hod: h, min: mi }
+    }
+
+    fn znacka(&self) -> String {
+        format!("{:04}{:02}{:02}-{:02}{:02}", self.rok, self.mes, self.den, self.hod, self.min)
+    }
+
+    fn text(&self) -> String {
+        format!("{}. {}. {} {:02}:{:02}", self.den, self.mes, self.rok, self.hod, self.min)
+    }
+}
+
+/// Posune datum o `n` měsíců (den se případně zkrátí na konec měsíce).
+fn pricti_mesice(rok: i32, mes: u32, den: u32, n: u32) -> (i32, u32, u32) {
+    let m0 = (rok as i64) * 12 + (mes as i64 - 1) + n as i64;
+    let (r, m) = ((m0 / 12) as i32, (m0 % 12) as u32 + 1);
+    (r, m, den.min(28))
+}
+
 struct App {
     a: Osoba,
     b: Osoba,
-    /// zobrazit synastrii (osoba A a osoba B)
+    /// 0 natál, 1 synastrie, 2 tranzity
+    rezim: u8,
+    /// zobrazit synastrii (odvozeno z `rezim`)
     dve: bool,
+    tr: Cas,
+    kal_od: Cas,
+    kal_mesicu: u32,
+    kal_mesic: bool,
+    kal_rychle: bool,
+    kal: Vec<Udalost>,
+    kal_pozadavek: bool,
+    kal_info: String,
     soustava: usize,
     zalozka: usize,
     pozadavek: Option<u8>,
     stav: String,
     vzhled: Vzhled,
     tmava: bool,
+}
+
+/// Posun místního času od UTC v minutách pro daný místní okamžik.
+fn pasmo_posun(p: &Pasmo, rok: i32, mes: u32, den: u32, hod: u32, min: u32) -> Option<i32> {
+    mistni_na_jd(rok, mes, den, hod, min, p).map(|x| x.posun_min)
 }
 
 fn uloz(nazev: &str, obsah: &str) -> Result<std::path::PathBuf, String> {
@@ -344,7 +392,9 @@ impl Osoba {
 
 impl App {
     fn new() -> Self {
-        let mut a = Self { a: Osoba::new(), b: Osoba::new(), dve: false, soustava: 0, zalozka: 0, pozadavek: None, stav: String::new(), vzhled: nacti_vzhled(), tmava: true };
+        let oa = Osoba::new();
+        let ted = Cas::ted(&oa.pasmo());
+        let mut a = Self { a: oa, b: Osoba::new(), rezim: 0, dve: false, tr: ted, kal_od: Cas { hod: 0, min: 0, ..ted }, kal_mesicu: 12, kal_mesic: false, kal_rychle: true, kal: Vec::new(), kal_pozadavek: false, kal_info: String::new(), soustava: 0, zalozka: 0, pozadavek: None, stav: String::new(), vzhled: nacti_vzhled(), tmava: true };
         #[cfg(debug_assertions)]
         if let Ok(v) = std::env::var("HOROSKOP_TEST") {
             // rok,mes,den,hod,min,lat,lon,posun_h,zalozka[,dve]
@@ -352,8 +402,11 @@ impl App {
             if p.len() >= 9 {
                 (a.a.rok, a.a.mes, a.a.den, a.a.hod, a.a.min) = (p[0] as i32, p[1] as u32, p[2] as u32, p[3] as u32, p[4] as u32);
                 (a.a.lat, a.a.lon, a.a.pevne, a.a.posun_h, a.zalozka) = (p[5], p[6], true, p[7], p[8] as usize);
-                if p.len() >= 10 && p[9] > 0.0 {
-                    a.dve = true;
+                if p.len() >= 10 && p[9] == 2.0 {
+                    a.rezim = 2;
+                    a.kal_pozadavek = true;
+                } else if p.len() >= 10 && p[9] > 0.0 {
+                    a.rezim = 1;
                     (a.b.rok, a.b.mes, a.b.den, a.b.hod, a.b.min) = (1990, 11, 20, 14, 30);
                     (a.b.lat, a.b.lon, a.b.pevne, a.b.posun_h) = (49.1951, 16.6068, true, 1.0);
                 }
@@ -363,12 +416,63 @@ impl App {
     }
 
     fn ovladani(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.dve, "Dvě osoby (synastrie, vztah)");
+        ui.heading("Režim");
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut self.rezim, 0, "Natál");
+            ui.radio_value(&mut self.rezim, 1, "Synastrie (dvě osoby)");
+            ui.radio_value(&mut self.rezim, 2, "Tranzity");
+        });
+        self.dve = self.rezim == 1;
         ui.separator();
         self.a.ovladani(ui, if self.dve { "Osoba A – narození" } else { "Narození" }, "a");
         if self.dve {
             ui.separator();
             self.b.ovladani(ui, "Osoba B – narození", "b");
+        }
+        if self.rezim == 2 {
+            ui.separator();
+            ui.heading("Tranzity pro okamžik");
+            ui.horizontal(|ui| {
+                ui.label("Datum:");
+                ui.add(egui::DragValue::new(&mut self.tr.den).range(1..=31).suffix("."));
+                ui.add(egui::DragValue::new(&mut self.tr.mes).range(1..=12).suffix("."));
+                ui.add(egui::DragValue::new(&mut self.tr.rok).range(1800..=2200));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Čas:");
+                ui.add(egui::DragValue::new(&mut self.tr.hod).range(0..=23).custom_formatter(|v, _| format!("{:02}", v as i64)));
+                ui.label(":");
+                ui.add(egui::DragValue::new(&mut self.tr.min).range(0..=59).custom_formatter(|v, _| format!("{:02}", v as i64)));
+                if ui.button("Teď").clicked() {
+                    self.tr = Cas::ted(&self.a.pasmo());
+                }
+            });
+            ui.label(egui::RichText::new("Čas se bere v časovém pásmu osoby (místa narození) výše.").small());
+            ui.separator();
+            ui.heading("Kalendář přesných tranzitů");
+            ui.horizontal(|ui| {
+                ui.label("Od:");
+                ui.add(egui::DragValue::new(&mut self.kal_od.den).range(1..=31).suffix("."));
+                ui.add(egui::DragValue::new(&mut self.kal_od.mes).range(1..=12).suffix("."));
+                ui.add(egui::DragValue::new(&mut self.kal_od.rok).range(1800..=2200));
+            });
+            ui.horizontal(|ui| {
+                ui.label("Délka:");
+                egui::ComboBox::from_id_salt("kalmes").selected_text(format!("{} měs.", self.kal_mesicu)).show_ui(ui, |ui| {
+                    for m in [1, 3, 6, 12, 24] {
+                        ui.selectable_value(&mut self.kal_mesicu, m, format!("{} měs.", m));
+                    }
+                });
+            });
+            ui.checkbox(&mut self.kal_rychle, "Slunce, Merkur, Venuše, Mars");
+            ui.checkbox(&mut self.kal_mesic, "Měsíc (hodně záznamů)");
+            ui.label(egui::RichText::new("Jupiter až Pluto jsou vždy zahrnuty.").small());
+            if ui.button("Spočítat kalendář").clicked() {
+                self.kal_pozadavek = true;
+            }
+            if !self.kal_info.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new(self.kal_info.as_str()).small()).wrap());
+            }
         }
         ui.separator();
         ui.heading("Domy");
@@ -446,7 +550,16 @@ impl App {
         let Some(druh) = self.pozadavek.take() else { return };
         let za = Self::zahlavi(&self.a, h, posun_min);
         let pal = if self.tmava { &TMAVA } else { &SVETLA };
+        let pasmo = self.a.pasmo();
         let (zaklad, nazev_obsah) = match druha {
+            Some((ht, _)) if self.rezim == 2 => {
+                let okamzik = format!("{} ({})", self.tr.text(), text_posunu((pasmo_posun(&pasmo, self.tr.rok, self.tr.mes, self.tr.den, self.tr.hod, self.tr.min)).unwrap_or(0)));
+                (format!("tranzity-{}-{}", Self::znacka(&self.a), self.tr.znacka()), match druh {
+                    0 => ("html", html_zprava_tranzity(h, ht, &za, &okamzik, &self.kal, &pasmo)),
+                    1 => ("svg", svg_kolo_dve(h, Some(ht), true, pal)),
+                    _ => ("txt", text_zprava_tranzity(h, ht, &za, &okamzik, &self.kal, &pasmo)),
+                })
+            }
             None => (format!("horoskop-{}", Self::znacka(&self.a)), match druh {
                 0 => ("html", html_zprava(h, &za)),
                 1 => ("svg", svg_kolo_s(h, pal)),
@@ -456,7 +569,7 @@ impl App {
                 let zb = Self::zahlavi(&self.b, hb, pm);
                 (format!("synastrie-{}-{}", Self::znacka(&self.a), Self::znacka(&self.b)), match druh {
                     0 => ("html", html_zprava_dve(h, hb, &za, &zb)),
-                    1 => ("svg", svg_kolo_dve(h, Some(hb), pal)),
+                    1 => ("svg", svg_kolo_dve(h, Some(hb), false, pal)),
                     _ => ("txt", text_zprava_dve(h, hb, &za, &zb)),
                 })
             }
@@ -473,7 +586,7 @@ impl App {
         }
     }
 
-    fn kolo(&self, ui: &mut egui::Ui, h: &Horoskop, druha: Option<&Horoskop>) {
+    fn kolo(&self, ui: &mut egui::Ui, h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool) {
         let (resp, p) = ui.allocate_painter(ui.available_size(), Sense::hover());
         let rect = resp.rect;
         let pal = paleta(self.tmava);
@@ -528,7 +641,11 @@ impl App {
         };
         let seznam: Vec<(Aspekt, f64, f64)> = match druha {
             None => h.aspekty.iter().map(|a| (*a, lon_bodu(h, a.a), lon_bodu(h, a.b))).collect(),
-            Some(b) => planety::vztahy::aspekty_mezi(h, b).into_iter().map(|a| (a, lon_bodu(h, a.a), lon_bodu(b, a.b))).collect(),
+            Some(b) => {
+                let v = if tranzit { planety::tranzity::aspekty_tranzit(h, b) } else { planety::vztahy::aspekty_mezi(h, b) };
+                // u tranzitů je a = tranzitní planeta (druhá mapa), b = natální bod
+                v.into_iter().map(|a| if tranzit { (a, lon_bodu(h, a.b), lon_bodu(b, a.a)) } else { (a, lon_bodu(h, a.a), lon_bodu(b, a.b)) }).collect()
+            }
         };
         for (a, la, lb) in &seznam {
             let barva = match a.druh {
@@ -583,7 +700,7 @@ impl App {
         // popisek
         let mut pop = format!("{}{}", Soustava::VSE[self.soustava].nazev(), if h.domy.as_ref().map(|d| d.nahrazeno).unwrap_or(false) { " (nahrazeno Porphyriem)" } else { "" });
         if druha.is_some() {
-            pop.push_str("   –   uvnitř: osoba A (její domy), vně: osoba B");
+            pop.push_str(if tranzit { "   –   uvnitř: natál (domy), vně: tranzity" } else { "   –   uvnitř: osoba A (její domy), vně: osoba B" });
         }
         p.text(Pos2::new(rect.left() + 10.0, rect.bottom() - 10.0), Align2::LEFT_BOTTOM, pop, FontId::proportional(13.0), pal.popisek);
     }
@@ -641,9 +758,46 @@ impl App {
         }
     }
 
-    fn tabulky(&self, ui: &mut egui::Ui, h: &Horoskop, druha: Option<&Horoskop>) {
+    fn tabulky(&self, ui: &mut egui::Ui, h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool) {
         egui::ScrollArea::vertical().show(ui, |ui| match druha {
             None => self.tabulky_osoby(ui, h, "", "a"),
+            Some(tr) if tranzit => {
+                ui.heading("Aspekty tranzitů k natálu");
+                egui::Grid::new("at").striped(true).num_columns(4).spacing([18.0, 4.0]).show(ui, |ui| {
+                    for t in ["Tranzit", "Aspekt", "Natální bod", "Odchylka"] {
+                        ui.strong(t);
+                    }
+                    ui.end_row();
+                    let mut v = planety::tranzity::aspekty_tranzit(h, tr);
+                    v.sort_by(|x, y| x.orb.partial_cmp(&y.orb).unwrap());
+                    for a in v {
+                        ui.colored_label(self.pb(a.a), format!("{} {}", PLANETY[a.a].1, PLANETY[a.a].0));
+                        ui.label(format!("{} {}", ASPEKT_GLYF[a.druh], ASPEKTY[a.druh].nazev));
+                        ui.label(nazev_bodu_aspektu(a.b));
+                        ui.label(format!("{:.2}°  {}", a.orb, if a.blizi { "blíží se" } else { "vzdaluje se" }));
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(12.0);
+                ui.heading("Tranzitní planety");
+                egui::Grid::new("tp").striped(true).num_columns(5).spacing([18.0, 4.0]).show(ui, |ui| {
+                    for t in ["Těleso", "Poloha", "Znamení", "Natální dům", "Rychlost (°/den)"] {
+                        ui.strong(t);
+                    }
+                    ui.end_row();
+                    for i in 0..10 {
+                        let t = &tr.telesa[i];
+                        ui.colored_label(self.pb(i), format!("{} {}", PLANETY[i].1, PLANETY[i].0));
+                        ui.label(text_polohy(t.lon));
+                        ui.label(ZNAMENI[znameni(t.lon)].nazev);
+                        ui.label(cislo_domu(h, t.lon).map(|d| d.to_string()).unwrap_or("–".into()));
+                        ui.label(format!("{:+.3}{}", t.rychlost, if t.rychlost < 0.0 { "  R" } else { "" }));
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(12.0);
+                self.tabulky_osoby(ui, h, "Natál – ", "a");
+            }
             Some(b) => {
                 ui.heading("Aspekty mezi mapami (A × B)");
                 egui::Grid::new("ab").striped(true).num_columns(4).spacing([18.0, 4.0]).show(ui, |ui| {
@@ -666,6 +820,39 @@ impl App {
                 ui.add_space(12.0);
                 self.tabulky_osoby(ui, b, "Osoba B – ", "b");
             }
+        });
+    }
+
+    fn kalendar_ui(&self, ui: &mut egui::Ui) {
+        if self.kal.is_empty() {
+            ui.label(if self.kal_info.is_empty() { "Kalendář zatím není spočítán. Nastav období vlevo a stiskni „Spočítat kalendář“." } else { self.kal_info.as_str() });
+            return;
+        }
+        ui.label(&self.kal_info);
+        let pasmo = self.a.pasmo();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::Grid::new("kal").striped(true).num_columns(5).spacing([18.0, 4.0]).show(ui, |ui| {
+                for t in ["Datum a čas", "Tranzit", "Aspekt", "Natální bod", "Poznámka"] {
+                    ui.strong(t);
+                }
+                ui.end_row();
+                for u in &self.kal {
+                    let (y, m, d, hh, mi, _) = jd_na_mistni(u.jd_ut, &pasmo);
+                    ui.label(format!("{}. {}. {} {:02}:{:02}", d, m, y, hh, mi));
+                    ui.colored_label(self.pb(u.planeta), format!("{} {}", PLANETY[u.planeta].1, PLANETY[u.planeta].0));
+                    ui.label(format!("{} {}", ASPEKT_GLYF[u.druh], ASPEKTY[u.druh].nazev));
+                    ui.label(nazev_bodu_aspektu(u.bod));
+                    let mut p = Vec::new();
+                    if u.zpetny {
+                        p.push("zpětný".to_string());
+                    }
+                    if u.pruchod.1 > 1 {
+                        p.push(format!("průchod {}/{}", u.pruchod.0, u.pruchod.1));
+                    }
+                    ui.label(p.join(", "));
+                    ui.end_row();
+                }
+            });
         });
     }
 
@@ -709,11 +896,15 @@ impl eframe::App for App {
         egui::Panel::left("vstup").default_size(300.0).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.ovladani(ui));
         });
-        if !self.dve && self.zalozka > 2 {
-            self.zalozka = 2;
-        }
+        let max_zalozka = match self.rezim {
+            1 => 4,
+            2 => 3,
+            _ => 2,
+        };
+        self.zalozka = self.zalozka.min(max_zalozka);
         let pa = self.a.prevod();
         let pb = if self.dve { self.b.prevod() } else { None };
+        let ptr = if self.rezim == 2 { mistni_na_jd(self.tr.rok, self.tr.mes, self.tr.den, self.tr.hod, self.tr.min, &self.a.pasmo()) } else { None };
         egui::CentralPanel::default().show(ui, |ui| {
             let Some(p) = pa else {
                 ui.colored_label(Color32::from_rgb(240, 120, 100), "Neplatné datum nebo čas osoby A.");
@@ -723,22 +914,53 @@ impl eframe::App for App {
                 ui.colored_label(Color32::from_rgb(240, 120, 100), "Neplatné datum nebo čas osoby B.");
                 return;
             }
+            if self.rezim == 2 && ptr.is_none() {
+                ui.colored_label(Color32::from_rgb(240, 120, 100), "Neplatné datum nebo čas tranzitů.");
+                return;
+            }
             let sou = Soustava::VSE[self.soustava];
             let h = spocti(p.jd_ut, self.a.lat, self.a.lon, sou, self.a.cas_znamy);
-            let hb = pb.map(|q| spocti(q.jd_ut, self.b.lat, self.b.lon, sou, self.b.cas_znamy));
-            self.exportuj(&h, p.posun_min, hb.as_ref().zip(pb).map(|(x, q)| (x, q.posun_min)));
-            for (k, pp) in [("A", Some(p)), ("B", pb)] {
-                let Some(pp) = pp else { continue };
+            // druhá mapa: osoba B (synastrie) nebo okamžik tranzitů
+            let (hb, pd) = match (self.rezim, pb, ptr) {
+                (1, Some(q), _) => (Some(spocti(q.jd_ut, self.b.lat, self.b.lon, sou, self.b.cas_znamy)), Some(q)),
+                (2, _, Some(q)) => (Some(spocti(q.jd_ut, self.a.lat, self.a.lon, sou, false)), Some(q)),
+                _ => (None, None),
+            };
+            if self.kal_pozadavek {
+                self.kal_pozadavek = false;
+                let (r, m, d) = (self.kal_od.rok, self.kal_od.mes, self.kal_od.den);
+                let (r2, m2, d2) = pricti_mesice(r, m, d, self.kal_mesicu);
+                match (mistni_na_jd(r, m, d, 0, 0, &self.a.pasmo()), mistni_na_jd(r2, m2, d2, 0, 0, &self.a.pasmo())) {
+                    (Some(x), Some(y)) => {
+                        self.kal = planety::tranzity::kalendar(&h, x.jd_ut, y.jd_ut, &Moznosti { mesic: self.kal_mesic, rychle: self.kal_rychle });
+                        self.kal_info = format!("Kalendář od {}. {}. {} do {}. {}. {}: {} tranzitů. Data jsou v časovém pásmu osoby; přesnost řádově hodiny až den (u pomalých planet).", d, m, r, d2, m2, r2, self.kal.len());
+                    }
+                    _ => {
+                        self.kal.clear();
+                        self.kal_info = "Neplatné datum kalendáře.".into();
+                    }
+                }
+            }
+            self.exportuj(&h, p.posun_min, hb.as_ref().zip(pd).map(|(x, q)| (x, q.posun_min)));
+            let mut hlavicky: Vec<(String, Prevod)> = vec![(if self.dve { "A: ".into() } else if self.rezim == 2 { "Natál: ".into() } else { String::new() }, p)];
+            if let Some(q) = pd {
+                hlavicky.push((if self.dve { "B: ".into() } else { "Tranzity: ".into() }, q));
+            }
+            for (k, pp) in &hlavicky {
                 let (y, m, d, hh, mi, _) = jd_na_mistni(pp.jd_ut, &Pasmo::Pevne(0));
                 ui.horizontal(|ui| {
-                    ui.label(format!("{}Světový čas {}. {}. {} {:02}:{:02}   ({}, JD {:.4})", if self.dve { format!("{k}: ") } else { String::new() }, d, m, y, hh, mi, text_posunu(pp.posun_min), pp.jd_ut));
+                    ui.label(format!("{}Světový čas {}. {}. {} {:02}:{:02}   ({}, JD {:.4})", k, d, m, y, hh, mi, text_posunu(pp.posun_min), pp.jd_ut));
                     if pp.posunuto {
                         ui.colored_label(Color32::from_rgb(230, 170, 90), "Zadaný čas v tento den neexistoval (přechod na letní čas), použit o hodinu později.");
                     }
                 });
             }
             ui.horizontal(|ui| {
-                let jmena: &[&str] = if self.dve { &["Kolo", "Tabulky", "Výklad vztahu", "Výklad A", "Výklad B"] } else { &["Kolo", "Tabulky", "Výklad"] };
+                let jmena: &[&str] = match self.rezim {
+                    1 => &["Kolo", "Tabulky", "Výklad vztahu", "Výklad A", "Výklad B"],
+                    2 => &["Kolo", "Tabulky", "Kalendář", "Výklad"],
+                    _ => &["Kolo", "Tabulky", "Výklad"],
+                };
                 for (i, t) in jmena.iter().enumerate() {
                     ui.selectable_value(&mut self.zalozka, i, *t);
                 }
@@ -750,18 +972,16 @@ impl eframe::App for App {
                 ui.label(s);
             });
             ui.separator();
-            match self.zalozka {
-                0 => self.kolo(ui, &h, hb.as_ref()),
-                1 => self.tabulky(ui, &h, hb.as_ref()),
-                2 => match &hb {
-                    Some(b) => self.vyklad_ui(ui, &planety::vztahy::vyklad_synastrie(&h, b)),
-                    None => self.vyklad_ui(ui, &vyklad(&h)),
-                },
-                3 => self.vyklad_ui(ui, &vyklad(&h)),
-                _ => match &hb {
-                    Some(b) => self.vyklad_ui(ui, &vyklad(b)),
-                    None => self.vyklad_ui(ui, &vyklad(&h)),
-                },
+            let tr = self.rezim == 2;
+            match (self.rezim, self.zalozka) {
+                (_, 0) => self.kolo(ui, &h, hb.as_ref(), tr),
+                (_, 1) => self.tabulky(ui, &h, hb.as_ref(), tr),
+                (1, 2) => self.vyklad_ui(ui, &planety::vztahy::vyklad_synastrie(&h, hb.as_ref().unwrap())),
+                (1, 3) => self.vyklad_ui(ui, &vyklad(&h)),
+                (1, _) => self.vyklad_ui(ui, &vyklad(hb.as_ref().unwrap())),
+                (2, 2) => self.kalendar_ui(ui),
+                (2, _) => self.vyklad_ui(ui, &planety::tranzity::vyklad_tranzitu(&h, hb.as_ref().unwrap())),
+                _ => self.vyklad_ui(ui, &vyklad(&h)),
             }
         });
     }
@@ -798,6 +1018,13 @@ fn main() -> eframe::Result {
 mod tests {
     use super::*;
     #[test]
+    fn pricitani_mesicu() {
+        assert_eq!(pricti_mesice(2026, 12, 5, 1), (2027, 1, 5));
+        assert_eq!(pricti_mesice(2026, 1, 31, 1), (2026, 2, 28));
+        assert_eq!(pricti_mesice(2026, 3, 15, 24), (2028, 3, 15));
+    }
+
+    #[test]
     fn vzhled_cteni() {
         assert_eq!(parsuj_vzhled(""), Vzhled { motiv: 0, meritko: 1.0 });
         assert_eq!(parsuj_vzhled("motiv=2\nmeritko=1.5\n"), Vzhled { motiv: 2, meritko: 1.5 });
@@ -829,10 +1056,18 @@ mod tests {
             a.exportuj(&h, p.posun_min, Some((&hb, 60)));
             assert!(a.stav.starts_with("Uloženo"), "{}", a.stav);
         }
+        let ht = planety::vyklad::spocti(p.jd_ut + 9000.0, a.a.lat, a.a.lon, Soustava::Placidus, false);
+        a.rezim = 2;
+        for k in 0..3u8 {
+            a.pozadavek = Some(k);
+            a.exportuj(&h, p.posun_min, Some((&ht, 60)));
+            assert!(a.stav.starts_with("Uloženo"), "{}", a.stav);
+        }
         let slozka = dir.join("Horoskopy");
         let mut n: Vec<String> = std::fs::read_dir(&slozka).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
         n.sort();
-        assert_eq!(n.len(), 6, "{:?}", n);
+        assert_eq!(n.len(), 9, "{:?}", n);
+        assert!(n.iter().any(|x| x.starts_with("tranzity-") && x.ends_with(".txt")));
         assert!(n.iter().any(|x| x.starts_with("synastrie-") && x.ends_with(".html")));
         assert!(n.iter().any(|x| x.ends_with(".html")) && n.iter().any(|x| x.ends_with(".svg")) && n.iter().any(|x| x.ends_with(".txt")));
         let _ = std::fs::remove_dir_all(&dir);

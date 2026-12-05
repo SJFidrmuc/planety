@@ -62,7 +62,7 @@ pub fn svg_kolo(h: &Horoskop) -> String {
 
 /// Kolo horoskopu v zadané paletě.
 pub fn svg_kolo_s(h: &Horoskop, pal: &Paleta) -> String {
-    svg_kolo_dve(h, None, pal)
+    svg_kolo_dve(h, None, false, pal)
 }
 
 fn lon_bodu(h: &Horoskop, i: usize) -> f64 {
@@ -70,7 +70,7 @@ fn lon_bodu(h: &Horoskop, i: usize) -> f64 {
 }
 
 /// Kolo horoskopu osoby A; s druhou osobou B vznikne dvojité kolo (A uvnitř, B vně) s aspekty mezi mapami.
-pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, pal: &Paleta) -> String {
+pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, tranzit: bool, pal: &Paleta) -> String {
     let (s, cx, cy) = (760.0_f64, 380.0_f64, 380.0_f64);
     let r = s / 2.0 - 34.0 - if druha.is_some() { 56.0 } else { 0.0 };
     let rz = r * 0.86;
@@ -129,8 +129,14 @@ pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, pal: &Paleta) -> Str
             }
         }
         Some(b) => {
-            for a in &crate::vztahy::aspekty_mezi(h, b) {
-                cizi(&mut o, a, lon_bodu(h, a.a), lon_bodu(b, a.b));
+            let seznam = if tranzit { crate::tranzity::aspekty_tranzit(h, b) } else { crate::vztahy::aspekty_mezi(h, b) };
+            for a in &seznam {
+                // u tranzitů je a = tranzitní planeta (druhá mapa), b = natální bod
+                if tranzit {
+                    cizi(&mut o, a, lon_bodu(h, a.b), lon_bodu(b, a.a));
+                } else {
+                    cizi(&mut o, a, lon_bodu(h, a.a), lon_bodu(b, a.b));
+                }
             }
         }
     }
@@ -169,7 +175,7 @@ pub fn svg_kolo_dve(h: &Horoskop, druha: Option<&Horoskop>, pal: &Paleta) -> Str
     planety(&mut o, h, false);
     if let Some(b) = druha {
         planety(&mut o, b, true);
-        o.push_str(&format!("<text x=\"14\" y=\"{:.0}\" font-size=\"13\" fill=\"{}\">uvnitř: osoba A, vně: osoba B</text>\n", s - 14.0, pal.cisla));
+        o.push_str(&format!("<text x=\"14\" y=\"{:.0}\" font-size=\"13\" fill=\"{}\">{}</text>\n", s - 14.0, pal.cisla, if tranzit { "uvnitř: natál, vně: tranzity" } else { "uvnitř: osoba A, vně: osoba B" }));
     }
     o.push_str("</svg>\n");
     o
@@ -303,7 +309,7 @@ pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -
     for (k, h, z) in [("A", a, za), ("B", b, zb)] {
         o.push_str(&format!("<div class=\"meta\">Osoba {}: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n", k, esc(&z.datum_cas), esc(&z.misto), h.lat, h.lon, esc(&z.soustava)));
     }
-    o.push_str(&svg_kolo_dve(a, Some(b), &SVETLA));
+    o.push_str(&svg_kolo_dve(a, Some(b), false, &SVETLA));
     o.push_str("<h2>Planety</h2><table><tr><th>Těleso</th><th>Osoba A</th><th>Znamení A</th><th>Osoba B</th><th>Znamení B</th></tr>\n");
     for i in 0..POCET_TELES {
         o.push_str(&format!(
@@ -333,6 +339,105 @@ pub fn html_zprava_dve(a: &Horoskop, b: &Horoskop, za: &Zahlavi, zb: &Zahlavi) -
     o
 }
 
+fn datum_udalosti(jd: f64, pasmo: &crate::cas::Pasmo) -> String {
+    let (y, m, d, h, mi, _) = crate::cas::jd_na_mistni(jd, pasmo);
+    format!("{}. {}. {} {:02}:{:02}", d, m, y, h, mi)
+}
+
+fn popis_udalosti(u: &crate::tranzity::Udalost) -> String {
+    let mut s = format!("{} {} {} natální {}", PLANETY[u.planeta].1, PLANETY[u.planeta].0, ASPEKTY[u.druh].nazev, nazev_bodu_aspektu(u.bod));
+    let mut p = Vec::new();
+    if u.zpetny {
+        p.push("zpětný".to_string());
+    }
+    if u.pruchod.1 > 1 {
+        p.push(format!("průchod {}/{}", u.pruchod.0, u.pruchod.1));
+    }
+    if !p.is_empty() {
+        s.push_str(&format!(" ({})", p.join(", ")));
+    }
+    s
+}
+
+/// Textová zpráva s tranzity: aspekty v daný okamžik, kalendář a výklad.
+pub fn text_zprava_tranzity(natal: &Horoskop, tr: &Horoskop, za: &Zahlavi, okamzik: &str, kal: &[crate::tranzity::Udalost], pasmo: &crate::cas::Pasmo) -> String {
+    use crate::tranzity::*;
+    let mut s = format!("HOROSKOP – TRANZITY\nNarození: {}, {} ({:.4}, {:.4}), domy: {}\nTranzity pro: {}\n\nTRANZITNÍ POLOHY\n", za.datum_cas, za.misto, natal.lat, natal.lon, za.soustava, okamzik);
+    for i in 0..10 {
+        let t = &tr.telesa[i];
+        s.push_str(&format!("{:<14} {}  {}{}\n", PLANETY[i].0, text_polohy(t.lon), ZNAMENI[znameni(t.lon)].nazev, if t.rychlost < 0.0 { "  (zpětný)" } else { "" }));
+    }
+    s.push_str("\nASPEKTY TRANZITŮ K NATÁLU\n");
+    let mut v = aspekty_tranzit(natal, tr);
+    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
+    for x in v {
+        s.push_str(&format!("{} – {} – natální {}, odchylka {:.2}° ({})\n", PLANETY[x.a].0, ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb, if x.blizi { "blíží se" } else { "vzdaluje se" }));
+    }
+    if !kal.is_empty() {
+        s.push_str("\nKALENDÁŘ PŘESNÝCH TRANZITŮ\n");
+        for u in kal {
+            s.push_str(&format!("{:<18} {}\n", datum_udalosti(u.jd_ut, pasmo), popis_udalosti(u)));
+        }
+    }
+    s.push('\n');
+    for o in vyklad_tranzitu(natal, tr) {
+        s.push_str(&format!("{}\n", o.nadpis.to_uppercase()));
+        for r in &o.radky {
+            s.push_str(&format!("- {}\n", r));
+        }
+        s.push('\n');
+    }
+    s
+}
+
+/// HTML zpráva s tranzity (kolo natálu s tranzity, tabulky, kalendář, výklad).
+pub fn html_zprava_tranzity(natal: &Horoskop, tr: &Horoskop, za: &Zahlavi, okamzik: &str, kal: &[crate::tranzity::Udalost], pasmo: &crate::cas::Pasmo) -> String {
+    use crate::tranzity::*;
+    let pol = |l: f64| format!("{}{VS}", text_polohy(l));
+    let mut o = String::new();
+    o.push_str("<!DOCTYPE html>\n<html lang=\"cs\"><head><meta charset=\"utf-8\"><title>Horoskop – tranzity</title>\n<style>\n");
+    o.push_str("body{font:14px/1.45 system-ui,'Segoe UI',Roboto,sans-serif;max-width:820px;margin:24px auto;padding:0 16px;color:#1d2438}\n");
+    o.push_str("h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 6px;border-bottom:1px solid #ccd3e6;padding-bottom:3px}\n");
+    o.push_str("table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:3px 12px 3px 4px;border-bottom:1px solid #e2e6f2}th{color:#55648f}\n");
+    o.push_str(".meta{color:#55648f}svg{width:100%;height:auto;display:block;margin:12px auto;max-width:720px}.pozn{font-size:12px;color:#7a86a8;margin-top:20px}\n");
+    o.push_str("@media print{svg{max-width:640px;break-inside:avoid}h2{break-after:avoid}tr{break-inside:avoid}}\n</style></head><body>\n");
+    o.push_str("<h1>Horoskop – tranzity</h1>\n");
+    o.push_str(&format!("<div class=\"meta\">Narození: {} &middot; {} ({:.4}, {:.4}) &middot; domy: {}</div>\n<div class=\"meta\">Tranzity pro: {}</div>\n", esc(&za.datum_cas), esc(&za.misto), natal.lat, natal.lon, esc(&za.soustava), esc(okamzik)));
+    o.push_str(&svg_kolo_dve(natal, Some(tr), true, &SVETLA));
+    o.push_str("<h2>Tranzitní planety</h2><table><tr><th>Těleso</th><th>Poloha</th><th>Znamení</th><th>Natální dům</th><th>Rychlost (°/den)</th></tr>\n");
+    for i in 0..10 {
+        let t = &tr.telesa[i];
+        o.push_str(&format!(
+            "<tr><td>{}{VS} {}</td><td>{}</td><td>{}</td><td>{}</td><td>{:+.3}{}</td></tr>\n",
+            PLANETY[i].1, PLANETY[i].0, pol(t.lon), ZNAMENI[znameni(t.lon)].nazev,
+            cislo_domu(natal, t.lon).map(|d| d.to_string()).unwrap_or("–".into()),
+            t.rychlost, if t.rychlost < 0.0 { "  R" } else { "" }
+        ));
+    }
+    o.push_str("</table>\n<h2>Aspekty tranzitů k natálu</h2><table><tr><th>Tranzit</th><th>Aspekt</th><th>Natální bod</th><th>Odchylka</th></tr>\n");
+    let mut v = aspekty_tranzit(natal, tr);
+    v.sort_by(|p, q| p.orb.partial_cmp(&q.orb).unwrap());
+    for x in v {
+        o.push_str(&format!("<tr><td>{}</td><td>{} {}</td><td>{}</td><td>{:.2}° {}</td></tr>\n", PLANETY[x.a].0, ASPEKT_GLYF[x.druh], ASPEKTY[x.druh].nazev, nazev_bodu_aspektu(x.b), x.orb, if x.blizi { "blíží se" } else { "vzdaluje se" }));
+    }
+    o.push_str("</table>\n");
+    if !kal.is_empty() {
+        o.push_str("<h2>Kalendář přesných tranzitů</h2><table><tr><th>Datum a čas</th><th>Tranzit</th></tr>\n");
+        for u in kal {
+            o.push_str(&format!("<tr><td>{}</td><td>{}</td></tr>\n", datum_udalosti(u.jd_ut, pasmo), esc(&popis_udalosti(u))));
+        }
+        o.push_str("</table>\n");
+    }
+    for s in vyklad_tranzitu(natal, tr) {
+        o.push_str(&format!("<h2>{}</h2>\n", esc(&s.nadpis)));
+        for r in &s.radky {
+            o.push_str(&format!("<p>{}</p>\n", esc(r)));
+        }
+    }
+    o.push_str("<div class=\"pozn\">Polohy planet: Keplerovy elementy JPL s doladěním Jupiteru a Saturnu, Měsíc podle řady J. Meeuse. Data v kalendáři jsou přesná řádově na hodiny až den (u pomalých planet).</div>\n</body></html>\n");
+    o
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,6 +461,16 @@ mod tests {
         let hd = html_zprava_dve(&h, &b, &z, &zb);
         assert!(hd.contains("Praha &lt;test&gt;") && hd.contains("uvnitř: osoba A") && hd.contains("Souhrn vztahu"));
         assert!(text_zprava_dve(&h, &b, &z, &zb).contains("ASPEKTY MEZI MAPAMI"));
-        assert!(svg_kolo_dve(&bez, Some(&b), &TMAVA).trim_end().ends_with("</svg>"));
+        assert!(svg_kolo_dve(&bez, Some(&b), false, &TMAVA).trim_end().ends_with("</svg>"));
+        // tranzitní planeta přesně na ascendentu natálu: aspekt k ose nesmí shodit kreslení
+        let mut tr_osa = spocti(jd_from_ymd_hm(2026, 1, 1, 12, 0), 50.0, 14.4, Soustava::Placidus, false);
+        tr_osa.telesa[0].lon = h.domy.as_ref().unwrap().asc;
+        assert!(crate::tranzity::aspekty_tranzit(&h, &tr_osa).iter().any(|x| x.a == 0 && x.b == 10));
+        assert!(svg_kolo_dve(&h, Some(&tr_osa), true, &SVETLA).contains("</svg>"));
+        let kal = crate::tranzity::kalendar(&h, jd_from_ymd_hm(2026, 1, 1, 0, 0), jd_from_ymd_hm(2026, 2, 1, 0, 0), &crate::tranzity::Moznosti { mesic: false, rychle: true });
+        let pas = crate::cas::Pasmo::Pevne(60);
+        let ht = html_zprava_tranzity(&h, &b, &z, "1. 1. 2026", &kal, &pas);
+        assert!(ht.contains("uvnitř: natál") && ht.contains("Kalendář přesných tranzitů") && ht.contains("Nejdůležitější tranzity"));
+        assert!(text_zprava_tranzity(&h, &b, &z, "1. 1. 2026", &kal, &pas).contains("KALENDÁŘ PŘESNÝCH TRANZITŮ"));
     }
 }

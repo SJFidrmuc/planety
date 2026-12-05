@@ -14,7 +14,7 @@ Podrobnosti jsou v `claude/plan-vyvoje.md`. Platí jen pro offline verzi (Rust).
 |---|---|---|
 | A | Velikost písma, vysoká rozlišení, tmavý/světlý režim | hotovo |
 | B | Synastrie | hotovo |
-| C | Tranzity včetně kalendáře | plánováno |
+| C | Tranzity včetně kalendáře | hotovo |
 | D | Solární revoluce a sekundární progrese | plánováno |
 | E | Kompozit a Davison | plánováno |
 
@@ -39,6 +39,12 @@ a nabídne je ke stažení v záložce Actions (artefakt `planety-horoskop-win64
   domy, osoba B vně) s aspekty mezi oběma mapami. Záložky Tabulky (aspekty A × B, planety obou osob) a Výklad vztahu
   (souhrn, nejdůležitější vazby, planety jedné osoby v domech druhé), dále samostatný výklad A a B. Export (HTML, SVG, TXT)
   vyrobí zprávu o synastrii. Orby aspektů mezi mapami jsou užší než v natálu.
+- Tranzity: v režimu „Tranzity“ zadáš okamžik (výchozí je teď). Kolo ukazuje natál uvnitř a tranzitní planety vně
+  s aspekty tranzit → natál (užší orby: Slunce a Mars 2°, Měsíc 1°, Jupiter a Saturn 2,5°, ostatní 1,5–2°; sextil 75 %).
+  Záložka Kalendář vypíše přesná data dovršení aspektů (konjunkce, sextil, kvadratura, trigon, opozice) za 1 až 24 měsíců,
+  včetně zpětných průchodů („průchod 2/3“). Jupiter až Pluto jsou vždy zahrnuty, Slunce až Mars a Měsíc jde zapnout.
+  Data se počítají v časovém pásmu osoby; přesnost je řádově hodiny, u pomalých planet až den. Výklad shrnuje nejdůležitější
+  tranzity a polohu Marsu až Pluta v natálních domech. Export (HTML, SVG, TXT) obsahuje i kalendář, pokud je spočítaný.
 - Vzhled (levý panel): motiv Automaticky (podle systému) / Světlý / Tmavý a velikost rozhraní 70–250 %
   (tlačítka A−, A+, nebo Ctrl a +/−). Volba se pamatuje v `%APPDATA%\Horoskop\nastaveni.txt`.
   Zpráva HTML používá vždy světlé kolo, aby se dobře tiskla.
